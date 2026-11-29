@@ -1,0 +1,114 @@
+[
+  {
+    "id": "kopi-susu",
+    "name": "Kopi Susu Gula Aren",
+    "description": "Espresso, susu, dan gula aren.",
+    "category": "Kopi",
+    "price": 24000,
+    "available": true
+  },
+  {
+    "id": "kopi-hitam",
+    "name": "Kopi Hitam",
+    "description": "Seduhan kopi hitam tanpa susu.",
+    "category": "Kopi",
+    "price": 18000,
+    "available": true
+  },
+  {
+    "id": "es-kopi",
+    "name": "Es Kopi Susu",
+    "description": "Kopi susu dingin yang ringan.",
+    "category": "Kopi",
+    "price": 25000,
+    "available": true
+  },
+  {
+    "id": "cappuccino",
+    "name": "Kapuccino",
+    "description": "Espresso dengan susu berbusa.",
+    "category": "Kopi",
+    "price": 28000,
+    "available": true
+  },
+  {
+    "id": "cokelat",
+    "name": "Cokelat Hangat",
+    "description": "Cokelat dan susu hangat.",
+    "category": "Non-kopi",
+    "price": 24000,
+    "available": true
+  },
+  {
+    "id": "teh-leci",
+    "name": "Es Teh Leci",
+    "description": "Teh dingin dengan rasa leci.",
+    "category": "Non-kopi",
+    "price": 22000,
+    "available": true
+  },
+  {
+    "id": "matcha",
+    "name": "Matcha Susu",
+    "description": "Teh hijau dan susu.",
+    "category": "Non-kopi",
+    "price": 28000,
+    "available": true
+  },
+  {
+    "id": "nasi-goreng",
+    "name": "Nasi Goreng Kampung",
+    "description": "Nasi goreng dengan telur dan acar.",
+    "category": "Makanan",
+    "price": 35000,
+    "available": true
+  },
+  {
+    "id": "mie-goreng",
+    "name": "Mie Goreng Jawa",
+    "description": "Mie goreng, sayuran, dan telur.",
+    "category": "Makanan",
+    "price": 32000,
+    "available": true
+  },
+  {
+    "id": "roti-panggang",
+    "name": "Roti Panggang Keju",
+    "description": "Roti panggang dengan keju.",
+    "category": "Makanan",
+    "price": 22000,
+    "available": true
+  },
+  {
+    "id": "kentang",
+    "name": "Kentang Goreng",
+    "description": "Kentang goreng berbumbu ringan.",
+    "category": "Makanan",
+    "price": 23000,
+    "available": true
+  },
+  {
+    "id": "pisang",
+    "name": "Pisang Goreng Madu",
+    "description": "Pisang goreng dengan madu.",
+    "category": "Manis",
+    "price": 20000,
+    "available": true
+  },
+  {
+    "id": "brownies",
+    "name": "Brownies Cokelat",
+    "description": "Potongan brownies cokelat.",
+    "category": "Manis",
+    "price": 23000,
+    "available": true
+  },
+  {
+    "id": "klepon",
+    "name": "Klepon Kelapa",
+    "description": "Kue beras pandan berisi gula merah.",
+    "category": "Manis",
+    "price": 18000,
+    "available": true
+  }
+]

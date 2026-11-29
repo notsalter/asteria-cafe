@@ -1,0 +1,28 @@
+# Local configuration and runtime state
+.env
+.env.*
+!.env.example
+*.local
+
+# Dependencies and generated output
+node_modules/
+/vendor/
+coverage/
+.phpunit.result.cache
+
+# Local databases and logs
+*.sqlite
+*.sqlite3
+*.db
+*.log
+storage/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Screenshots generated during local review
+artifacts/review/
+tests/frontend/evidence/

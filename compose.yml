@@ -1,0 +1,16 @@
+services:
+  database:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: asteria_cafe
+      MARIADB_USER: asteria_cafe
+      MARIADB_PASSWORD: local-only-password
+      MARIADB_ROOT_PASSWORD: local-only-root-password
+    ports:
+      - "127.0.0.1:13368:3306"
+    volumes:
+      - asteria-cafe-db:/var/lib/mysql
+
+volumes:
+  asteria-cafe-db:

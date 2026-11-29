@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openBrowser } from './browser-helper.mjs';
+test('menu search/category and persistent cart work through real browser DOM', async t => {
+  const {page,base} = await openBrowser(t);
+  await page.goto(base+'/menu.html');
+  await page.getByRole('button',{name:'Tambah Kopi susu',exact:true}).click();
+  await page.getByLabel('Cari menu').fill('melati');
+  await page.getByRole('button',{name:'Cari',exact:true}).click();
+  assert.equal(await page.locator('.menu-item').count(),1);
+  await page.getByRole('button',{name:'Manis',exact:true}).click();
+  await page.getByText('Tidak ada menu yang cocok.').waitFor();
+  await page.getByRole('link',{name:/Keranjang/}).first().click();
+  await page.getByRole('heading',{name:'Kopi susu',exact:true}).waitFor();
+  assert.match(await page.locator('#cart-totals').innerText(), /27.500/);
+  await page.reload();
+  await page.getByRole('button',{name:'Tambah jumlah Kopi susu'}).click();
+  assert.match(await page.locator('#cart-totals').innerText(), /55.000/);
+  await page.getByRole('button',{name:'Hapus Kopi susu'}).click();
+  await page.getByText('Keranjang masih kosong.').waitFor();
+});

@@ -32,8 +32,8 @@ Make several coherent Conventional Commits within a PR when there are genuinely 
 | Milestone | Evidence required | State |
 | --- | --- | --- |
 | Source analysis | [File-backed guest/admin workflow and real-versus-simulated map](SOURCE-ANALYSIS.md) at the recorded source revision | Static analysis recorded; no original code executed |
-| Rust foundation | Actual Laravel Rust compile, `/up` and `/api/menu.php` with MySQL migration/seed | Parent passed all 4 updated HTTP/MySQL cases; Local Rust/database scopes approved; PR #5 open; safety repair passes local verification; second independent review and exact-head CI pending; merge blocked |
-| Guest order parity | Database validation, totals, snapshots, idempotency/concurrency, rollback and private receipts | Not yet verified |
+| Rust foundation | Actual Laravel Rust compile, `/up` and `/api/menu.php` with MySQL migration/seed | Merged as `8db5739` after exact-head CI and two independent reviews; issue #4 closed; post-merge CI green |
+| Guest order parity | Database validation, totals, snapshots, idempotency/concurrency, rollback and private receipts | Checkout, receipts, idempotent replay/conflict, rollback and concurrency verified locally against disposable MySQL on issue #6; independent review and exact-head CI pending |
 | Admin parity | Login/session/CSRF/throttle, queue, valid transitions, persistent menu changes | Not yet verified |
 | Browser parity | Real Rust/MySQL checkout and admin actions; keyboard/mobile/error checks | Not yet verified |
 | Reproducible delivery | Locked install, setup/migration notes, dependency review, regression tests | Not yet verified |

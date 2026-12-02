@@ -1,6 +1,8 @@
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import secrets
 import shutil
 import socket
 import subprocess
@@ -175,8 +177,26 @@ def start_server(binary, env):
         raise
 
 
-def http_request(url, method="GET", timeout: float = 4):
-    request = Request(url, method=method)
+def http_request(url, method="GET", timeout: float = 4, headers=None):
+    request = Request(url, method=method, headers=headers or {})
+    try:
+        try:
+            response = urlopen(request, timeout=timeout)
+        except HTTPError as error:
+            response = error
+        with response:
+            return response.status, response.headers, response.read()
+    except (OSError, URLError, TimeoutError):
+        raise AssertionError("HTTP request did not receive a response before timeout") from None
+
+
+def json_request(url, payload, method="POST", headers=None, timeout: float = 6):
+    request = Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        method=method,
+        headers={"content-type": "application/json", **(headers or {})},
+    )
     try:
         try:
             response = urlopen(request, timeout=timeout)
@@ -327,6 +347,232 @@ class MenuSmoke(unittest.TestCase):
             assert "probe:invalid" not in body_text and "SQLSTATE" not in body_text and "SELECT" not in body_text, "database error response exposed internal details"
         finally:
             stop_server(server)
+
+
+    def checkout_payload(self, key, items=None, name="Sari", order_type="takeaway", table=None):
+        payload = {
+            "customer_name": name,
+            "order_type": order_type,
+            "idempotency_key": key,
+            "items": items or [{"id": "kopi-susu", "quantity": 2}, {"id": "teh-leci", "quantity": 1}],
+        }
+        if table is not None:
+            payload["table_number"] = table
+        return payload
+
+    def test_05_checkout_persists_server_priced_order_and_replays(self):
+        hex_lower = set("0123456789abcdef")
+        with MysqlClient(self.env) as mysql:
+            prices, names = {}, {}
+            for menu_id in ("kopi-susu", "teh-leci"):
+                row = mysql.query(f"SELECT price, available, name FROM menu WHERE id = '{menu_id}'")
+                price, available, name = row.split("\t")
+                assert available == "1", f"{menu_id} must be available for this test"
+                prices[menu_id], names[menu_id] = int(price), name
+            orders_before = int(mysql.query("SELECT COUNT(*) FROM orders"))
+
+        key = "smoke-" + secrets.token_hex(8)
+        payload = self.checkout_payload(key)
+        status, headers, body = json_request(self.base + "/api/orders.php", payload)
+        assert status == 201, "checkout must create the order with HTTP 201"
+        assert_api_headers(headers)
+        order = json_payload(body, "checkout body must be valid JSON")["order"]
+        subtotal = prices["kopi-susu"] * 2 + prices["teh-leci"]
+        tax = (subtotal + 5) // 10
+        assert order["subtotal"] == subtotal, "subtotal must come from server prices"
+        assert order["tax"] == tax, "tax must follow the retained PHP rounding"
+        assert order["total"] == subtotal + tax, "total must be subtotal plus tax"
+        assert order["demo"] is True and order["status"] == "received"
+        token = order["receipt_token"]
+        assert len(token) == 64 and set(token) <= hex_lower, "receipt token must be 64 lowercase hex characters"
+        assert order["items"] == [
+            {"id": "kopi-susu", "name": names["kopi-susu"], "price": prices["kopi-susu"], "quantity": 2},
+            {"id": "teh-leci", "name": names["teh-leci"], "price": prices["teh-leci"], "quantity": 1},
+        ], "order items must be immutable server-side snapshots"
+
+        replay_status, _, replay_body = json_request(self.base + "/api/orders.php", payload)
+        assert replay_status == 200, "an identical retry must replay the order with HTTP 200"
+        assert json_payload(replay_body, "replay body must be valid JSON")["order"]["id"] == order["id"]
+
+        conflict = self.checkout_payload(key, items=[{"id": "kopi-susu", "quantity": 3}, {"id": "teh-leci", "quantity": 1}])
+        conflict_status, _, conflict_body = json_request(self.base + "/api/orders.php", conflict)
+        assert conflict_status == 409, "reusing a key for a different payload must return HTTP 409"
+        assert json_payload(conflict_body, "conflict body must be valid JSON") == {
+            "error": "Kunci sudah digunakan untuk pesanan berbeda."
+        }
+
+        receipt_status, receipt_headers, receipt_body = http_request(
+            self.base + f"/api/orders.php?id={order['id']}", headers={"x-receipt-token": token}
+        )
+        assert receipt_status == 200, "the bearer header must open the private receipt"
+        assert_api_headers(receipt_headers)
+        assert json_payload(receipt_body, "receipt body must be valid JSON")["order"]["id"] == order["id"]
+
+        wrong = "0" * 64 if token != "0" * 64 else "1" * 64
+        for headers, label in (({"x-receipt-token": wrong}, "wrong token"), ({}, "missing token")):
+            status, _, body = http_request(self.base + f"/api/orders.php?id={order['id']}", headers=headers)
+            assert status == 403, f"{label} must be refused with HTTP 403"
+            assert json_payload(body, "denied receipt body must be valid JSON") == {"error": "Akses struk ditolak."}
+
+        unknown = "a" * 32 if order["id"] != "a" * 32 else "b" * 32
+        status, _, _ = http_request(self.base + f"/api/orders.php?id={unknown}", headers={"x-receipt-token": token})
+        assert status == 403, "an unknown order must not reveal its existence"
+        status, _, body = http_request(self.base + "/api/orders.php?id=zz", headers={"x-receipt-token": token})
+        assert status == 404 and json_payload(body, "bad id body must be valid JSON") == {"error": "Pesanan tidak ditemukan."}
+        status, _, body = http_request(self.base + "/api/orders.php?id=zz")
+        assert status == 403 and json_payload(body, "token-first body must be valid JSON") == {"error": "Akses struk ditolak."}, (
+            "the token check must precede the id-shape check, as in the retained PHP"
+        )
+        status, _, body = http_request(self.base + "/api/orders.php")
+        assert status == 401 and json_payload(body, "guest list body must be valid JSON") == {"error": "Silakan masuk sebagai admin."}
+        status, headers, body = http_request(self.base + "/api/orders.php", method="PUT")
+        assert status == 405 and headers.get("Allow") == "GET, POST"
+        assert json_payload(body, "405 body must be valid JSON") == {"error": "Metode tidak diizinkan."}
+
+        with MysqlClient(self.env) as mysql:
+            orders_after = int(mysql.query("SELECT COUNT(*) FROM orders"))
+            token_rows = int(mysql.query(f"SELECT COUNT(*) FROM orders WHERE receipt_token = '{token}'"))
+        assert orders_after == orders_before + 1, "replay and conflict must not create extra orders"
+        assert token_rows == 1, "the receipt token must be unique to this order"
+
+    def test_06_checkout_validation_matches_php(self):
+        key = "smoke-" + secrets.token_hex(8)
+        cases = [
+            (self.checkout_payload(key, name="  "), "Nama harus berisi 1–80 karakter."),
+            (self.checkout_payload(key, order_type="dine-in"), "Nomor meja harus 1–50."),
+            (self.checkout_payload(key, table=0), "Pesanan bawa pulang tidak memakai nomor meja."),
+            (self.checkout_payload(key, table=51), "Pesanan bawa pulang tidak memakai nomor meja."),
+            (self.checkout_payload(key, items=["x"]), "Item tidak valid."),
+            (
+                self.checkout_payload(key, items=[{"id": "kopi-susu", "quantity": 1}, {"id": "kopi-susu", "quantity": 2}]),
+                "Item atau jumlah tidak valid; jumlah harus 1–20, tanpa duplikat.",
+            ),
+            (self.checkout_payload(key, items=[{"id": "kopi-susu", "quantity": 0}]), "Item atau jumlah tidak valid; jumlah harus 1–20, tanpa duplikat."),
+            (self.checkout_payload(key, items=[{"id": "menu-tidak-ada", "quantity": 1}]), "Menu tidak tersedia."),
+            (self.checkout_payload(key, items=[{"id": f"item-{index}", "quantity": 1} for index in range(31)]), "Pesanan harus berisi 1–30 baris."),
+        ]
+        for payload, message in cases:
+            with self.subTest(message=message):
+                status, headers, body = json_request(self.base + "/api/orders.php", payload)
+                assert status == 422, f"invalid checkout must return HTTP 422: {message}"
+                assert_api_headers(headers)
+                assert json_payload(body, "validation body must be valid JSON") == {"error": message}
+
+        status, _, body = http_request(self.base + "/api/orders.php", method="POST")
+        assert status == 415, "a non-JSON content type must return HTTP 415"
+        assert json_payload(body, "415 body must be valid JSON") == {"error": "Gunakan application/json."}
+
+        oversize = json.dumps({"customer_name": "Sari", "padding": "a" * 70_000}).encode("utf-8")
+        request = Request(
+            self.base + "/api/orders.php",
+            data=oversize,
+            method="POST",
+            headers={"content-type": "application/json"},
+        )
+        try:
+            try:
+                response = urlopen(request, timeout=10)
+            except HTTPError as error:
+                response = error
+            with response:
+                status, body = response.status, response.read()
+        except (OSError, URLError, TimeoutError):
+            raise AssertionError("oversize request did not receive a response") from None
+        assert status == 413, "a body just over the 64 KiB contract must return HTTP 413"
+        assert json_payload(body, "oversize body must be valid JSON") == {"error": "Permintaan terlalu besar."}
+
+        for method, path in (("OPTIONS", "/api/orders.php"), ("GET", "/api/menu.php")):
+            with self.subTest(cors=f"{method} {path}"):
+                status, headers, _ = http_request(
+                    self.base + path,
+                    method=method,
+                    headers={"origin": "https://evil.example", "access-control-request-method": "POST"},
+                )
+                assert headers.get("Access-Control-Allow-Origin") is None, (
+                    f"{method} {path} must not grant cross-origin access"
+                )
+
+    def test_07_unavailable_menu_is_rejected_without_writing(self):
+        with MysqlClient(self.env) as mysql:
+            original = mysql.query("SELECT available FROM menu WHERE id = 'teh-leci'")
+            orders_before = int(mysql.query("SELECT COUNT(*) FROM orders"))
+            mysql.query("UPDATE menu SET available = 0 WHERE id = 'teh-leci'")
+            try:
+                status, _, body = json_request(
+                    self.base + "/api/orders.php",
+                    self.checkout_payload("smoke-" + secrets.token_hex(8), items=[{"id": "teh-leci", "quantity": 1}]),
+                )
+                assert status == 422, "an unavailable item must be rejected with HTTP 422"
+                assert json_payload(body, "unavailable body must be valid JSON") == {"error": "Menu tidak tersedia."}
+                assert int(mysql.query("SELECT COUNT(*) FROM orders")) == orders_before, "a rejected order must not be written"
+            finally:
+                mysql.query(f"UPDATE menu SET available = {original} WHERE id = 'teh-leci'")
+
+    def test_08_injected_write_failure_rolls_back(self):
+        key = "smoke-" + secrets.token_hex(8)
+        rollback_env = self.env.copy()
+        rollback_env["ASTERIA_TEST_FAIL_ORDER_WRITE"] = "1"
+        server, base = start_server(self.binary, rollback_env)
+        try:
+            status, _, body = json_request(base + "/api/orders.php", self.checkout_payload(key))
+            assert status == 503, "an injected database failure must fail closed with HTTP 503"
+            assert json_payload(body, "failure body must be valid JSON") == {
+                "error": "Layanan sementara tidak tersedia. Silakan coba lagi."
+            }
+        finally:
+            stop_server(server)
+        with MysqlClient(self.env) as mysql:
+            assert mysql.query(f"SELECT COUNT(*) FROM orders WHERE idempotency_key = '{key}'") == "0", "the failed transaction must leave no order"
+            assert mysql.query(
+                f"SELECT COUNT(*) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.idempotency_key = '{key}'"
+            ) == "0", "the failed transaction must leave no order items"
+
+    def test_09_concurrent_identical_requests_create_one_order(self):
+        key = "smoke-" + secrets.token_hex(8)
+        payload = self.checkout_payload(key)
+
+        def submit(body):
+            status, _, raw = json_request(self.base + "/api/orders.php", body)
+            return status, raw
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(lambda _: submit(payload), range(6)))
+        statuses = [status for status, _ in results]
+        assert set(statuses) <= {200, 201}, f"concurrent retries must replay or create, saw {statuses}"
+        assert 201 in statuses, "one concurrent request must create the order"
+        orders = [json_payload(raw, "concurrent body must be valid JSON")["order"] for _, raw in results]
+        assert len({order["id"] for order in orders}) == 1, "every replay must return the same order id"
+        assert len({order["receipt_token"] for order in orders}) == 1, "every replay must return the same receipt token"
+
+        with MysqlClient(self.env) as mysql:
+            assert mysql.query(f"SELECT COUNT(*) FROM orders WHERE idempotency_key = '{key}'") == "1", "concurrent retries must create exactly one order"
+
+        # Same key, different payloads, racing: exactly one winner, no extra rows,
+        # and every loser must be a 409 rather than a replay of the winner.
+        conflict_key = "smoke-" + secrets.token_hex(8)
+        first = self.checkout_payload(conflict_key, items=[{"id": "kopi-susu", "quantity": 1}])
+        second = self.checkout_payload(conflict_key, items=[{"id": "kopi-susu", "quantity": 2}])
+
+        def submit_conflict(body):
+            status, _, raw = json_request(self.base + "/api/orders.php", body)
+            if status in (200, 201):
+                return status, json_payload(raw, "conflict body must be valid JSON")["order"]["items"][0]["quantity"]
+            return status, None
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            conflict_results = list(pool.map(lambda index: submit_conflict(first if index % 2 else second), range(6)))
+        conflict_statuses = [status for status, _ in conflict_results]
+        assert conflict_statuses.count(201) == 1, f"exactly one conflicting request must win, saw {conflict_statuses}"
+        winner = next(quantity for status, quantity in conflict_results if status == 201)
+        for status, quantity in conflict_results:
+            if status == 201:
+                continue
+            if status == 200:
+                assert quantity == winner, "a replay must carry the winning payload only"
+            else:
+                assert status == 409, f"losing conflicting requests must return 409, saw {conflict_statuses}"
+        with MysqlClient(self.env) as mysql:
+            assert mysql.query(f"SELECT COUNT(*) FROM orders WHERE idempotency_key = '{conflict_key}'") == "1", "a conflicting race must create exactly one order"
 
 
 if __name__ == "__main__":

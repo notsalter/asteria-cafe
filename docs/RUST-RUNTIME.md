@@ -23,7 +23,7 @@ scripts/rust-check.sh check
 
 This runs, in order, `cargo fmt --check`, `cargo test --locked`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo build --locked` in the pinned container. Rustup downloads its exact 1.99.1 toolchain with the required components into `.local/rust-rustup`; Cargo data goes in `.local/rust-cargo`; the executable is written to `.local/rust-target/debug/asteria-cafe-rust`.
 
-The foundation currently has no Rust unit tests. `cargo test --locked` is still run as a stable regression gate; it is not evidence of database or HTTP behavior. The process-level smoke below is the actual MySQL/HTTP check.
+The checkout validator, canonical fingerprint and tax rounding have 12 Rust unit tests. `cargo test --locked` runs them together with the stable regression gate; it is still not evidence of database or HTTP behavior, and no Rust unit tests cover the HTTP path. The process-level smoke below is the actual MySQL/HTTP check.
 
 ## Actual MySQL and HTTP smoke
 
@@ -35,7 +35,15 @@ scripts/rust-check.sh check
 scripts/rust-check.sh smoke .local/rust.env
 ```
 
-The database helper creates a project-specific local schema at `127.0.0.1:13370` and writes its connection details to ignored, mode-0600 `.local/rust.env`. The smoke helper accepts a private environment file stored under `.local/`, never prints its contents, and passes only that file into the process test. For the helper-created `asteria_rust` schema, it enables the smoke test's explicit project-database guard only for that exact env-file path; other non-test database names remain rejected. The smoke migrates and seeds twice, starts the compiled server, checks `/up`, and compares the JSON menu endpoint `/api/menu.php` against all 14 entries in `data/menu.json`. It stops only the smoke server it started and removes its temporary private input directory.
+The database helper creates a project-specific local schema at `127.0.0.1:13370` and writes its connection details to ignored, mode-0600 `.local/rust.env`. The smoke helper accepts a private environment file stored under `.local/`, never prints its contents, and passes only that file into the process test. For the helper-created `asteria_rust` schema, it enables the smoke test's explicit project-database guard only when the staged env file and `.local/mysql.env` parse to the same helper-generated credential pair; other non-test database names remain rejected. The smoke migrates and seeds twice, starts the compiled server, checks `/up`, compares the JSON menu endpoint `/api/menu.php` against all 14 entries in `data/menu.json`, and exercises the guest checkout contract: creation with server prices, idempotent replay, key conflict, receipt lookup with and without the bearer header, validation errors, an unavailable item, an injected write failure that must roll back, and six concurrent identical requests that must create exactly one order. It stops only the smoke server it starts and removes its temporary private input directory.
+
+## Guest checkout endpoints
+
+`POST /api/orders.php` accepts an `application/json` object with `customer_name`, `order_type` (`dine-in` or `takeaway`), an optional `table_number` for dine-in, an `idempotency_key` of 16–128 URL-safe characters, and 1–30 line items with distinct menu ids and integer quantities from 1 to 20. Prices come from the database; client-supplied prices are ignored. Totals use the retained PHP tax rounding (`intdiv(subtotal + 5, 10)`). A repeated identical request returns the original order; reusing the key with a different payload returns 409.
+
+`GET /api/orders.php?id=<32 hex>` requires `X-Receipt-Token: <64 hex>` and returns the private order view. Wrong or missing tokens and unknown order ids are refused with 403; the retained PHP checks the token before the id shape, so a malformed id returns 404 only when a valid token is supplied and 403 otherwise. Guest listing without an id returns 401, and unsupported methods return the JSON 405 contract with `Allow: GET, POST`. Admin listing and status transitions belong to the next milestone.
+
+Checkout bodies are limited to 64 KiB and just-over-limit bodies receive the JSON 413 contract; bodies beyond the framework's 2 MiB transport cap are refused by the transport layer before the handler runs. CORS is disabled, so the API answers same-origin requests only, like the retained PHP application. The Rust schema stores a canonical-JSON request fingerprint rather than the PHP `request_hash`, so orders created by the PHP runtime are not replayable by the Rust runtime; never point the Rust runtime at the PHP schema. The orders migration uses `IF NOT EXISTS` so a partially applied migration is rerunnable, which also means an incompatible pre-existing table is not detected at migration time; checkout fails closed instead.
 
 The local database volume is persistent across `scripts/rust-db.sh down` and `up`; do not remove it to reset a test. This foundation smoke is for the disposable project-local database, never production.
 

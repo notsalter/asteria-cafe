@@ -13,7 +13,7 @@ struct MenuItem {
     available: bool,
 }
 
-fn api_response(
+pub(crate) fn api_response(
     status: StatusCode,
     body: serde_json::Value,
 ) -> (StatusCode, HeaderMap, Json<serde_json::Value>) {

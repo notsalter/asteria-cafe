@@ -3,6 +3,21 @@ use laravel::prelude::*;
 
 pub fn routes(route: &mut Router) {
     route.get("/menu.php", crate::menu::index);
+    route.post("/orders.php", crate::orders::create);
+    route.get("/orders.php", crate::orders::show);
+    route.on(
+        &[
+            Method::HEAD,
+            Method::OPTIONS,
+            Method::PUT,
+            Method::DELETE,
+            Method::PATCH,
+            Method::TRACE,
+            Method::CONNECT,
+        ],
+        "/orders.php",
+        crate::orders::method_not_allowed,
+    );
     route.on(
         &[
             Method::HEAD,

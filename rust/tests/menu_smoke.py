@@ -287,7 +287,7 @@ class MenuSmoke(unittest.TestCase):
 
     def test_03_read_only_get_foundation_rejects_methods_including_unimplemented_patch_and_keeps_unregistered_paths_404(self):
         expected_error = {"error": "Metode tidak diizinkan."}
-        for method in ("HEAD", "OPTIONS", "POST", "PUT", "DELETE", "PATCH", "TRACE"):
+        for method in ("HEAD", "OPTIONS", "POST", "PUT", "DELETE", "PATCH", "TRACE", "CONNECT"):
             with self.subTest(method=method):
                 status, headers, body = http_request(self.base + "/api/menu.php", method=method)
                 assert status == 405, f"menu {method} must return HTTP 405"

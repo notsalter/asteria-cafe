@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -139,7 +140,7 @@ async function withWrapperFixture(run) {
     ].join('\n'));
     await writeFile(python, [
       '#!/bin/sh',
-      'if [ "$1" = "-c" ]; then exec "$HOST_PYTHON3" "$@"; fi',
+      'if [ "$1" = "-c" ] || [ "$1" = "-" ]; then exec "$HOST_PYTHON3" "$@"; fi',
       'printf \'%s\\0\' "$@" > "$PYTHON_CALL_LOG"',
       'printf \'%s\' "${ASTERIA_TEST_ENV:-}" > "$PYTHON_ENV_LOG"',
       '',
@@ -243,9 +244,17 @@ test('process smoke runs in the pinned runtime with only a private staged env fi
     const state = path.join(fixture, '.local');
     const binary = path.join(state, 'rust-target/debug/asteria-cafe-rust');
     const envFile = path.join(state, 'rust.env');
+    const password = crypto.randomBytes(32).toString('hex');
     await mkdir(path.dirname(binary), { recursive: true });
     await writeFile(binary, 'test binary placeholder', { mode: 0o700 });
-    await writeFile(envFile, 'APP_ENV=test\nDATABASE_URL=mysql://asteria_ci:smoke-token-marker@127.0.0.1:13370/asteria_rust\n', { mode: 0o600 });
+    await writeFile(path.join(state, 'mysql.env'), [
+      'MYSQL_DATABASE=asteria_rust',
+      'MYSQL_USER=asteria_rust_app',
+      `MYSQL_PASSWORD=${password}`,
+      `MYSQL_ROOT_PASSWORD=${crypto.randomBytes(32).toString('hex')}`,
+      '',
+    ].join('\n'), { mode: 0o600 });
+    await writeFile(envFile, `APP_ENV=test\nDATABASE_URL=mysql://asteria_rust_app:${password}@127.0.0.1:13370/asteria_rust\n`, { mode: 0o600 });
 
     const result = spawnHelper(helper, ['smoke', envFile], {
       bin: bin.toString(),
@@ -274,8 +283,8 @@ test('process smoke runs in the pinned runtime with only a private staged env fi
     assert.equal(await readFile(path.join(stage, '.local/rust.env'), 'utf8'), await readFile(envFile, 'utf8'));
     assert.equal(await readFile(path.join(stage, 'data/menu.json'), 'utf8'), '[]\n');
     assert.equal(await readFile(path.join(stage, 'rust/bin/asteria-cafe-rust'), 'utf8'), 'test binary placeholder');
-    assert.doesNotMatch(args.join('\n') + result.stdout + result.stderr, /smoke-token-marker/);
     assert.ok(!args.some((arg) => /docker\.sock|\.git|mysql\.env/.test(arg)));
+    assert.doesNotMatch(args.join('\n') + result.stdout + result.stderr, new RegExp(password));
   });
 });
 
@@ -287,10 +296,18 @@ test('smoke stages nested non-writable MySQL libraries without DAC override and 
     const envFile = path.join(state, 'rust.env');
     const libraryTree = path.join(fixture, 'mysql-lib64');
     const nested = path.join(libraryTree, 'pm-utils/module.d');
+    const password = crypto.randomBytes(32).toString('hex');
     await mkdir(path.dirname(binary), { recursive: true });
     await mkdir(nested, { recursive: true });
     await writeFile(binary, 'test binary placeholder', { mode: 0o700 });
-    await writeFile(envFile, 'APP_ENV=test\nDATABASE_URL=mysql://asteria_ci:***@127.0.0.1:13370/asteria_rust\n', { mode: 0o600 });
+    await writeFile(path.join(state, 'mysql.env'), [
+      'MYSQL_DATABASE=asteria_rust',
+      'MYSQL_USER=asteria_rust_app',
+      `MYSQL_PASSWORD=${password}`,
+      `MYSQL_ROOT_PASSWORD=${crypto.randomBytes(32).toString('hex')}`,
+      '',
+    ].join('\n'), { mode: 0o600 });
+    await writeFile(envFile, `APP_ENV=test\nDATABASE_URL=mysql://asteria_rust_app:${password}@127.0.0.1:13370/asteria_rust\n`, { mode: 0o600 });
     await writeFile(path.join(libraryTree, 'libssl.so.3'), 'fake shared library');
     await writeFile(path.join(libraryTree, 'libc.so.6'), 'glibc shadow must be removed');
     await writeFile(path.join(nested, 'libmysqlclient.so.24'), 'nested client library');
@@ -315,7 +332,7 @@ test('smoke stages nested non-writable MySQL libraries without DAC override and 
     assert.deepEqual((await readdir(state)).filter((name) => name.startsWith('rust-smoke.')), []);
     const args = (await readFile(dockerLog)).toString().split('\0').filter(Boolean);
     assert.ok(args.includes('ASTERIA_TEST_ENV=/workspace/.local/rust.env'));
-    assert.doesNotMatch(args.join('\n') + result.stdout + result.stderr, /smoke-token-marker/);
+    assert.doesNotMatch(args.join('\n') + result.stdout + result.stderr, new RegExp(password));
   });
 });
 
@@ -372,6 +389,130 @@ test('menu smoke stores its temporary MySQL config outside the read-only project
     await rm(fixture, { recursive: true, force: true });
     await assert.rejects(lstat(fixture), { code: 'ENOENT' });
   }
+});
+
+test('project-database exception requires the matching private credential pair', async () => {
+  await withWrapperFixture(async ({ fixture, helper, bin, dockerLog, hostPython, libraryTree }) => {
+    const state = path.join(fixture, '.local');
+    const binary = path.join(state, 'rust-target/debug/asteria-cafe-rust');
+    const envFile = path.join(state, 'rust.env');
+    await mkdir(path.dirname(binary), { recursive: true });
+    await writeFile(binary, 'test binary placeholder', { mode: 0o700 });
+    await writeFile(envFile, 'APP_ENV=test\nDATABASE_URL=mysql://asteria_rust_app:test@127.0.0.1:13370/asteria_rust\n', { mode: 0o600 });
+
+    const result = spawnHelper(helper, ['smoke', envFile], {
+      bin: bin.toString(),
+      DOCKER_CALL_LOG: dockerLog,
+      HOST_PYTHON3: hostPython,
+      MYSQL_FIXTURE_LIB64: libraryTree,
+    });
+    assert.notEqual(result.status, 0, 'the project database exception must fail closed without its paired credentials');
+    await assert.rejects(lstat(dockerLog), { code: 'ENOENT' });
+  });
+});
+
+test('project-database exception accepts only the helper-generated credential pair', async () => {
+  await withWrapperFixture(async ({ fixture, helper, bin, dockerLog, hostPython, libraryTree }) => {
+    const state = path.join(fixture, '.local');
+    const binary = path.join(state, 'rust-target/debug/asteria-cafe-rust');
+    const envFile = path.join(state, 'rust.env');
+    const password = crypto.randomBytes(32).toString('hex');
+    const rootPassword = crypto.randomBytes(32).toString('hex');
+    await mkdir(path.dirname(binary), { recursive: true });
+    await writeFile(binary, 'test binary placeholder', { mode: 0o700 });
+    await writeFile(path.join(state, 'mysql.env'), [
+      'MYSQL_DATABASE=asteria_rust',
+      'MYSQL_USER=asteria_rust_app',
+      `MYSQL_PASSWORD=${password}`,
+      `MYSQL_ROOT_PASSWORD=${rootPassword}`,
+      '',
+    ].join('\n'), { mode: 0o600 });
+    await writeFile(envFile, `APP_ENV=test\nDATABASE_URL=mysql://asteria_rust_app:${password}@127.0.0.1:13370/asteria_rust\n`, { mode: 0o600 });
+
+    const result = spawnHelper(helper, ['smoke', envFile], {
+      bin: bin.toString(),
+      DOCKER_CALL_LOG: dockerLog,
+      HOST_PYTHON3: hostPython,
+      MYSQL_FIXTURE_LIB64: libraryTree,
+    });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    const args = (await readFile(dockerLog)).toString().split('\0').filter(Boolean);
+    assert.ok(args.includes('ASTERIA_TEST_ALLOW_PROJECT_DB=asteria_rust'));
+    assert.doesNotMatch(args.join('\n') + result.stdout + result.stderr, new RegExp(password));
+  });
+});
+
+test('project-database exception rejects a mismatched or unsafe credential pair', async (t) => {
+  const cases = [
+    ['password mismatch', async (state, password, rootPassword) => {
+      await writeFile(path.join(state, 'mysql.env'), [
+        'MYSQL_DATABASE=asteria_rust',
+        'MYSQL_USER=asteria_rust_app',
+        `MYSQL_PASSWORD=${password}`,
+        `MYSQL_ROOT_PASSWORD=${rootPassword}`,
+        '',
+      ].join('\n'), { mode: 0o600 });
+      await writeFile(path.join(state, 'rust.env'), `APP_ENV=test\nDATABASE_URL=mysql://asteria_rust_app:${crypto.randomBytes(32).toString('hex')}@127.0.0.1:13370/asteria_rust\n`, { mode: 0o600 });
+    }],
+    ['database mismatch', async (state, password, rootPassword) => {
+      await writeFile(path.join(state, 'mysql.env'), [
+        'MYSQL_DATABASE=asteria_rust',
+        'MYSQL_USER=asteria_rust_app',
+        `MYSQL_PASSWORD=${password}`,
+        `MYSQL_ROOT_PASSWORD=${rootPassword}`,
+        '',
+      ].join('\n'), { mode: 0o600 });
+      await writeFile(path.join(state, 'rust.env'), `APP_ENV=test\nDATABASE_URL=mysql://asteria_rust_app:${password}@127.0.0.1:13370/other_database\n`, { mode: 0o600 });
+    }],
+    ['group-readable credentials', async (state, password, rootPassword) => {
+      await writeFile(path.join(state, 'mysql.env'), [
+        'MYSQL_DATABASE=asteria_rust',
+        'MYSQL_USER=asteria_rust_app',
+        `MYSQL_PASSWORD=${password}`,
+        `MYSQL_ROOT_PASSWORD=${rootPassword}`,
+        '',
+      ].join('\n'), { mode: 0o640 });
+      await writeFile(path.join(state, 'rust.env'), `APP_ENV=test\nDATABASE_URL=mysql://asteria_rust_app:${password}@127.0.0.1:13370/asteria_rust\n`, { mode: 0o600 });
+    }],
+  ];
+
+  for (const [label, prepare] of cases) {
+    await t.test(label, async () => {
+      await withWrapperFixture(async ({ fixture, helper, bin, dockerLog, hostPython, libraryTree }) => {
+        const state = path.join(fixture, '.local');
+        const binary = path.join(state, 'rust-target/debug/asteria-cafe-rust');
+        const envFile = path.join(state, 'rust.env');
+        await mkdir(path.dirname(binary), { recursive: true });
+        await writeFile(binary, 'test binary placeholder', { mode: 0o700 });
+        await prepare(state, crypto.randomBytes(32).toString('hex'), crypto.randomBytes(32).toString('hex'));
+
+        const result = spawnHelper(helper, ['smoke', envFile], {
+          bin: bin.toString(),
+          DOCKER_CALL_LOG: dockerLog,
+          HOST_PYTHON3: hostPython,
+          MYSQL_FIXTURE_LIB64: libraryTree,
+        });
+        assert.notEqual(result.status, 0, `${label} must fail closed`);
+        await assert.rejects(lstat(dockerLog), { code: 'ENOENT' });
+      });
+    });
+  }
+});
+
+test('CI registers credential cleanup before writing any private env file', async () => {
+  const workflow = await readRepoFile('.github/workflows/rust.yml');
+  const trapPosition = workflow.indexOf('trap cleanup EXIT');
+  assert.ok(trapPosition > -1, 'workflow must register an EXIT cleanup trap');
+  const writePosition = workflow.indexOf('write_private(\n');
+  assert.ok(writePosition > -1, 'workflow must write the private env files through write_private');
+  assert.ok(trapPosition < writePosition, 'cleanup must be registered before the first private write');
+  assert.match(workflow, /rm -rf? --? ?"?\$PRIVATE_DIR/);
+});
+
+test('migration goal document stays repository-relative', async () => {
+  const goal = await readRepoFile('docs/RUST-MIGRATION-GOAL.md');
+  assert.doesNotMatch(goal, /\/root\//, 'goal document must not contain author-machine absolute paths');
+  assert.doesNotMatch(goal, /\/home\//, 'goal document must not contain author-machine absolute paths');
 });
 
 test('runtime guide gives reproducible local build, test, actual-MySQL smoke and serve steps', async () => {

@@ -16,7 +16,15 @@ usage() {
 }
 
 make_credentials() {
+  if [[ -L "$LOCAL_DIR" ]]; then
+    printf 'Refusing to use a symlinked private directory.\n' >&2
+    exit 1
+  fi
   mkdir -p "$LOCAL_DIR"
+  if [[ -L "$LOCAL_DIR" || ! -d "$LOCAL_DIR" ]]; then
+    printf 'Refusing to use an unsafe private directory.\n' >&2
+    exit 1
+  fi
   chmod 700 "$LOCAL_DIR"
   python3 - "$MYSQL_ENV" "$RUST_ENV" <<'PY'
 import os

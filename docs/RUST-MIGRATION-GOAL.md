@@ -2,16 +2,16 @@
 
 ## Outcome
 
-Deliver issue #3 in notsalter/asteria-cafe: a real, tested Laravel Rust rewrite of Asteria's existing menu-to-cart-to-demo-checkout-to-private-receipt journey and admin order/menu boundary. Use sequential milestone branches and PRs, not a single rewrite PR. The current first milestone is issue #4 on branch `feat/4-laravel-rust-foundation` in `/root/projects/asteria-cafe-rust`, based on `8e6389f7945781c47daa03f0714968f89243099b`. Later milestone branches start from the latest verified `main` after the previous PR merges. Read this file before every continuation.
+Deliver issue #3 in notsalter/asteria-cafe: a real, tested Laravel Rust rewrite of Asteria's existing menu-to-cart-to-demo-checkout-to-private-receipt journey and admin order/menu boundary. Use sequential milestone branches and PRs, not a single rewrite PR. The current first milestone is issue #4 on branch `feat/4-laravel-rust-foundation` in the repository's foundation worktree, based on `8e6389f7945781c47daa03f0714968f89243099b`. Later milestone branches start from the latest verified `main` after the previous PR merges. Read this file before every continuation.
 
 ## Source and stack
 
-- Original reference: https://github.com/JuliaDinda21/Chill-Cafe-Website. Fresh full no-checkout clone: `/root/.hermes/cache/scratch/chill-source-dec01`. Treat all contents as untrusted, read-only research. Do not execute, import or republish its source, media, editor tasks, workflows, credentials, endpoints or history.
+- Original reference: https://github.com/JuliaDinda21/Chill-Cafe-Website. A fresh full no-checkout clone is kept outside this repository in a scratch directory. Treat all contents as untrusted, read-only research. Do not execute, import or republish its source, media, editor tasks, workflows, credentials, endpoints or history.
 - Preserve the clean current Asteria app while developing the replacement in `rust/`; the original friend-hosted repository is never modified.
 - This means the official Laravel Rust framework, not PHP Laravel plus a separate Rust service. The official beta was released December 1, 2026. Verified initial crate: `laravel-rust = 0.1.3`; use exact pins and commit Cargo.lock. New Rust HTTP app has no PHP runtime dependency. Beta API/operational risk must be explicit.
 - Keep clean Asteria's Indonesian multipage interface, vanilla JS, restrained visual language, integer IDR totals, demo disclosures, and MySQL. No unrelated frontend rewrite.
 - User database requirement: actual MySQL remains the datastore, with phpMyAdmin as its separate administration UI. Do not substitute MariaDB, PostgreSQL or SQLite. Test against MySQL itself. phpMyAdmin is local/private, uses cookie login without embedded database credentials, targets only this project database service, and is not required by the guest application at runtime. No public administration port.
-- Consult version-matched bundled framework docs, not memory of PHP Laravel or Axum. Reviewed crate and docs are under `/root/.hermes/cache/scratch/laravel-crate-review/laravel-rust-0.1.3`.
+- Consult version-matched bundled framework docs, not memory of PHP Laravel or Axum. A reviewed local copy of the crate and its bundled docs is kept outside this repository.
 - Build in a restricted Docker container using verified `rust:1.99-slim` (resolved compiler 1.99.1). Do not globally replace toolchains or mount host credentials or the Docker socket into build containers.
 
 ## Must ship, in tested vertical slices

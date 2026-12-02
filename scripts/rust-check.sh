@@ -235,16 +235,58 @@ SH
   MYSQL_CLIENT_ID=''
   local allow_project_db=()
   if [[ "$env_file" == "$LOCAL_DIR/rust.env" ]]; then
-    # The local database helper's one disposable schema may be used only at its
-    # expected loopback endpoint; do not extend the override to another host.
-    local db_line project_url='' project_url_count=0
-    while IFS= read -r db_line || [[ -n "$db_line" ]]; do
-      if [[ "$db_line" == DATABASE_URL=* ]]; then
-        project_url="${db_line#DATABASE_URL=}"
-        project_url_count=$((project_url_count + 1))
-      fi
-    done < "$env_file"
-    [[ "$project_url_count" -eq 1 && "$project_url" == mysql://*:*@127.0.0.1:13370/asteria_rust ]] || fail 'The local project DB exception requires the helper-created loopback MySQL URL.'
+    # Grant the project-database exception only when this env file matches the
+    # helper-generated credential pair in the same private directory. The
+    # database helper stores a random 64-character password in each file and
+    # Compose creates the container from that same pair, so a hand-edited URL
+    # cannot redirect the smoke run at another database on this endpoint.
+    [[ -d "$LOCAL_DIR" && ! -L "$LOCAL_DIR" ]] || fail 'The local project DB exception requires a real private directory.'
+    [[ -f "$LOCAL_DIR/mysql.env" && ! -L "$LOCAL_DIR/mysql.env" ]] || fail 'The local project DB exception requires the helper-generated MySQL credentials.'
+    python3 - "$LOCAL_DIR/mysql.env" "$env_file" <<'PY' || fail 'The local project DB exception requires the helper-generated credential pair.'
+import os
+import re
+import stat
+import sys
+from urllib.parse import unquote, urlsplit
+
+mysql_path, rust_path = sys.argv[1], sys.argv[2]
+
+
+def read_private(path):
+    status = os.lstat(path)
+    if not stat.S_ISREG(status.st_mode) or status.st_mode & 0o077:
+        raise SystemExit(1)
+    values = {}
+    for line in open(path, encoding="utf-8").read().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        if "=" not in line:
+            raise SystemExit(1)
+        key, value = line.split("=", 1)
+        values[key] = value
+    return values
+
+
+mysql = read_private(mysql_path)
+rust = read_private(rust_path)
+if mysql.get("MYSQL_DATABASE") != "asteria_rust" or mysql.get("MYSQL_USER") != "asteria_rust_app":
+    raise SystemExit(1)
+app_password = mysql.get("MYSQL_PASSWORD", "")
+root_password = mysql.get("MYSQL_ROOT_PASSWORD", "")
+if not re.fullmatch(r"[0-9a-f]{64}", app_password) or not re.fullmatch(r"[0-9a-f]{64}", root_password):
+    raise SystemExit(1)
+if app_password == root_password:
+    raise SystemExit(1)
+url = rust.get("DATABASE_URL", "")
+expected = f"mysql://asteria_rust_app:{app_password}@127.0.0.1:13370/asteria_rust"
+if url != expected:
+    raise SystemExit(1)
+parsed = urlsplit(url)
+if parsed.hostname != "127.0.0.1" or parsed.port != 13370:
+    raise SystemExit(1)
+if unquote(parsed.path.lstrip("/").split("/", 1)[0]) != "asteria_rust":
+    raise SystemExit(1)
+PY
     allow_project_db=(--env ASTERIA_TEST_ALLOW_PROJECT_DB=asteria_rust)
   fi
 

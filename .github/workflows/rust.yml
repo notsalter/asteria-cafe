@@ -27,19 +27,35 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          python3 - <<'PY'
+          if [[ -L .local ]]; then
+            printf 'Refusing to use a symlinked private directory.\n' >&2
+            exit 1
+          fi
+          mkdir -p .local
+          chmod 700 .local
+          PRIVATE_DIR="$(mktemp -d '.local/rust-ci.XXXXXXXX')"
+          chmod 700 "$PRIVATE_DIR"
+          container_id=''
+          cleanup() {
+            if [[ -n "$container_id" ]]; then
+              docker rm --force "$container_id" >/dev/null 2>&1 || true
+            fi
+            rm -rf -- "$PRIVATE_DIR"
+          }
+          trap cleanup EXIT
+
+          python3 - "$PRIVATE_DIR" <<'PY'
           import os
           import secrets
+          import sys
           from pathlib import Path
 
-          local = Path('.local')
-          local.mkdir(mode=0o700, parents=True, exist_ok=True)
-          os.chmod(local, 0o700)
+          private = Path(sys.argv[1])
           app_password = secrets.token_hex(32)
           root_password = secrets.token_hex(32)
 
           def write_private(path, contents):
-              fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+              fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
               with os.fdopen(fd, 'w', encoding='utf-8') as stream:
                   stream.write(contents)
                   stream.flush()
@@ -47,27 +63,18 @@ jobs:
                   os.fchmod(stream.fileno(), 0o600)
 
           write_private(
-              local / 'rust-ci-mysql.env',
+              private / 'rust-ci-mysql.env',
               'MYSQL_DATABASE=asteria_test_ci\n'
               'MYSQL_USER=asteria_ci\n'
               f'MYSQL_PASSWORD={app_password}\n'
               f'MYSQL_ROOT_PASSWORD={root_password}\n',
           )
           write_private(
-              local / 'rust-ci.env',
+              private / 'rust-ci.env',
               'APP_ENV=test\n'
               f'DATABASE_URL=mysql://asteria_ci:{app_password}@127.0.0.1:3306/asteria_test_ci\n',
           )
           PY
-
-          container_id=''
-          cleanup() {
-            if [[ -n "$container_id" ]]; then
-              docker rm --force "$container_id" >/dev/null 2>&1 || true
-            fi
-            rm -f -- .local/rust-ci.env .local/rust-ci-mysql.env
-          }
-          trap cleanup EXIT
 
           container_id="$(docker run --detach --rm \
             --name "asteria-rust-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
@@ -76,7 +83,7 @@ jobs:
             --tmpfs /var/lib/mysql:rw,nosuid,nodev,size=512m \
             --health-cmd='mysqladmin ping -h 127.0.0.1 --silent' \
             --health-interval=2s --health-timeout=2s --health-retries=90 --health-start-period=15s \
-            --env-file .local/rust-ci-mysql.env \
+            --env-file "$PRIVATE_DIR/rust-ci-mysql.env" \
             mysql:8.4@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00)"
 
           ready=0
@@ -97,4 +104,4 @@ jobs:
             exit 1
           fi
 
-          scripts/rust-check.sh smoke .local/rust-ci.env
+          scripts/rust-check.sh smoke "$PRIVATE_DIR/rust-ci.env"

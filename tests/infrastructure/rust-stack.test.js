@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, mkdtemp, mkdir, writeFile, copyFile, chmod, rm, stat } from 'node:fs/promises';
+import { readFile, mkdtemp, mkdir, writeFile, copyFile, chmod, rm, stat, symlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -81,6 +81,25 @@ function invokeHelper(helper, args, dockerPath) {
     },
   });
 }
+
+test('helper refuses to follow a symlinked private directory', async () => {
+  const outside = await mkdtemp(path.join(os.tmpdir(), 'asteria-rust-outside-'));
+  try {
+    await withIsolatedHelper(async ({ tempRoot, helper, dockerPath }) => {
+      await symlink(outside, path.join(tempRoot, '.local'));
+
+      const result = invokeHelper(helper, ['up'], dockerPath);
+
+      assert.equal(result.status, 1, 'a symlinked private directory must be refused');
+      assert.match(result.stderr, /symlink/i);
+      assert.equal(existsSync(path.join(outside, 'mysql.env')), false);
+      assert.equal(existsSync(path.join(outside, 'rust.env')), false);
+      assert.equal(existsSync(path.join(tempRoot, 'docker-calls')), false);
+    });
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+  }
+});
 
 test('helper rejects unknown commands with exit 2', async () => {
   await withIsolatedHelper(({ helper, dockerPath }) => {

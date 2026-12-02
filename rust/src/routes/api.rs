@@ -12,6 +12,7 @@ pub fn routes(route: &mut Router) {
             Method::DELETE,
             Method::PATCH,
             Method::TRACE,
+            Method::CONNECT,
         ],
         "/menu.php",
         crate::menu::method_not_allowed,

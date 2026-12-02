@@ -3,6 +3,9 @@ use laravel::prelude::*;
 
 pub fn routes(route: &mut Router) {
     route.get("/menu.php", crate::menu::index);
+    route
+        .get("/session.php", crate::session_api::show)
+        .middleware(laravel::session::StartSession);
     route.post("/orders.php", crate::orders::create);
     route.get("/orders.php", crate::orders::show);
     route.on(

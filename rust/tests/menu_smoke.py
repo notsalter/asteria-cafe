@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import secrets
@@ -573,6 +574,29 @@ class MenuSmoke(unittest.TestCase):
                 assert status == 409, f"losing conflicting requests must return 409, saw {conflict_statuses}"
         with MysqlClient(self.env) as mysql:
             assert mysql.query(f"SELECT COUNT(*) FROM orders WHERE idempotency_key = '{conflict_key}'") == "1", "a conflicting race must create exactly one order"
+
+
+    def test_10_session_endpoint_issues_a_strict_cookie_and_csrf_token(self):
+        status, headers, body = http_get(self.base + "/api/session.php")
+        assert status == 200, "session GET must return HTTP 200"
+        assert_api_headers(headers)
+        payload = json_payload(body, "session body must be valid JSON")
+        token = payload["csrf_token"]
+        assert re.fullmatch(r"[0-9a-f]{64}", token), f"csrf token must be 64 lowercase hex, saw {token!r}"
+        assert payload["authenticated"] is False, "a fresh session must not be authenticated"
+
+        cookie_header = headers.get("Set-Cookie")
+        assert cookie_header, "session GET must set the session cookie"
+        assert cookie_header.startswith("asteria_session="), cookie_header
+        assert "HttpOnly" in cookie_header, f"session cookie must be HttpOnly: {cookie_header}"
+        assert "SameSite=Strict" in cookie_header, f"session cookie must be SameSite=Strict: {cookie_header}"
+
+        cookie = cookie_header.split(";", 1)[0]
+        status, _, body = http_request(self.base + "/api/session.php", headers={"cookie": cookie})
+        assert status == 200, "a returning session must be accepted"
+        assert json_payload(body, "session replay body must be valid JSON")["csrf_token"] == token, (
+            "the same session must keep its CSRF token"
+        )
 
 
 if __name__ == "__main__":

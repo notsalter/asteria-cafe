@@ -45,6 +45,33 @@ pub fn routes(route: &mut Router) {
         &[
             Method::HEAD,
             Method::OPTIONS,
+            Method::GET,
+            Method::PUT,
+            Method::PATCH,
+            Method::TRACE,
+            Method::CONNECT,
+        ],
+        "/auth.php",
+        crate::auth::method_not_allowed,
+    );
+    route.on(
+        &[
+            Method::HEAD,
+            Method::OPTIONS,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+            Method::TRACE,
+            Method::CONNECT,
+        ],
+        "/session.php",
+        crate::session_api::method_not_allowed,
+    );
+    route.on(
+        &[
+            Method::HEAD,
+            Method::OPTIONS,
             Method::POST,
             Method::PUT,
             Method::DELETE,

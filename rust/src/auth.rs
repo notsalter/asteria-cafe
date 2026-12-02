@@ -29,6 +29,16 @@ enum Authenticated {
     Blocked { retry_after: u64 },
 }
 
+pub async fn method_not_allowed() -> (StatusCode, HeaderMap, Json<Value>) {
+    let (status, mut headers, body) =
+        error(StatusCode::METHOD_NOT_ALLOWED, "Metode tidak diizinkan.");
+    headers.insert(
+        "allow",
+        laravel::http::HeaderValue::from_static("POST, DELETE"),
+    );
+    (status, headers, body)
+}
+
 pub async fn login(request: Request) -> (StatusCode, HeaderMap, Json<Value>) {
     if !is_json(request.header("content-type")) {
         return error(
@@ -100,10 +110,16 @@ pub fn authenticated(session: &Session) -> bool {
         (Some(_), Some(last_seen)) => now_seconds().saturating_sub(last_seen) < 1_800,
         _ => false,
     };
-    if !active && session.exists("admin_id") {
-        session.flush();
+    if active {
+        // The window slides on activity, as PHP refreshes `last_seen` per request.
+        session.put("last_seen", now_seconds());
+        return true;
     }
-    active
+    if session.exists("admin_id") {
+        session.flush();
+        let _ = session.regenerate();
+    }
+    false
 }
 
 async fn authenticate(
@@ -149,13 +165,14 @@ async fn authenticate(
     .await?;
     let admin = rows.pop();
 
-    // Unknown usernames still pay for a bcrypt operation, so a missing
-    // account costs about the same as a wrong password. No hash is stored in
-    // the source: the comparison hashes the submitted password and discards it.
+    // A missing username still pays for one full bcrypt operation. The input is
+    // truncated to bcrypt's 72-byte limit first, so an over-long password costs
+    // the same whether or not the account exists and no timing difference
+    // reveals valid usernames.
     let matches = match &admin {
         Some(admin) => laravel::hash::check(secret, &admin.password_hash).await,
         None => {
-            let _ = laravel::hash::make(secret).await;
+            let _ = laravel::hash::make(bcrypt_prefix(secret)).await;
             false
         }
     };
@@ -202,6 +219,18 @@ async fn load_window(
         attempts: row.attempts,
         age_seconds: row.age.max(0) as u64,
     }))
+}
+
+/// The first 72 bytes of a password, cut on a character boundary.
+fn bcrypt_prefix(secret: &str) -> &str {
+    if secret.len() <= 72 {
+        return secret;
+    }
+    let mut end = 72;
+    while end > 0 && !secret.is_char_boundary(end) {
+        end -= 1;
+    }
+    &secret[..end]
 }
 
 fn credentials(input: &Value) -> Option<(String, String)> {

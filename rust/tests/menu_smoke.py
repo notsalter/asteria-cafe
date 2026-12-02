@@ -818,5 +818,62 @@ class MenuSmoke(unittest.TestCase):
             mysql.query("DELETE FROM admins WHERE username = 'smoke-admin'")
 
 
+    def test_14_admin_contract_edges_and_method_shapes(self):
+        admin_hash = "$2y$" + "12$GROiMHcD8e2vl9WmyClvzOVvDvW.77/aaKCqxGRguk0vxIM7QXeUq"
+        with MysqlClient(self.env) as mysql:
+            mysql.query("DELETE FROM admins WHERE username = 'smoke-admin'")
+            mysql.query(f"INSERT INTO admins (username, password_hash) VALUES ('smoke-admin', '{admin_hash}')")
+            mysql.query("DELETE FROM login_attempts")
+
+        admin = self.session_credentials()[0]
+        status, headers, _ = json_request(
+            self.base + "/api/auth.php",
+            {"username": "smoke-admin", "password": "smoke-admin-password"},
+            headers=admin,
+        )
+        assert status == 200, "admin login must succeed"
+        admin_cookie = headers.get("Set-Cookie").split(";", 1)[0]
+        status, _, body = http_request(self.base + "/api/session.php", headers={"cookie": admin_cookie})
+        admin = {"cookie": admin_cookie, "x-csrf-token": json_payload(body, "session must be JSON")["csrf_token"]}
+
+        payload = self.checkout_payload("smoke-" + secrets.token_hex(8))
+        status, _, body = json_request(self.base + "/api/orders.php", payload, headers=self.csrf_headers)
+        order_id = json_payload(body, "checkout must be JSON")["order"]["id"]
+
+        # PHP lets an authenticated admin read any order without a receipt token.
+        status, _, body = http_request(
+            self.base + f"/api/orders.php?id={order_id}", headers={"cookie": admin_cookie}
+        )
+        assert status == 200, f"an admin must read a receipt without a token, saw {status}"
+        assert json_payload(body, "admin receipt must be JSON")["order"]["id"] == order_id
+        # A malformed id is 404 for an admin too.
+        status, _, _ = http_request(
+            self.base + "/api/orders.php?id=zz", headers={"cookie": admin_cookie}
+        )
+        assert status == 404, "an admin's malformed id must be 404"
+
+        # Query parsing follows PHP: a valueless or percent-encoded key is still
+        # the id parameter, and `id[]` is an array, never a valid id.
+        for query in ("?id", "?%69d=" + order_id, "?id[]=" + order_id):
+            with self.subTest(query=query):
+                status, _, _ = http_request(self.base + "/api/orders.php" + query)
+                assert status == 403, f"a guest without a token must be refused for {query}, saw {status}"
+
+        # Unsupported methods keep the PHP JSON shape and Allow header.
+        for path, allowed, methods in (
+            ("/api/auth.php", "POST, DELETE", ("GET", "OPTIONS")),
+            ("/api/session.php", "GET", ("POST", "DELETE", "OPTIONS")),
+        ):
+            for method in methods:
+                with self.subTest(path=path, method=method):
+                    status, headers, body = http_request(self.base + path, method=method)
+                    assert status == 405, f"{method} {path} must be 405"
+                    assert headers.get("Allow") == allowed, f"{path} Allow must be {allowed}"
+                    assert json_payload(body, "405 body must be JSON") == {"error": "Metode tidak diizinkan."}
+
+        with MysqlClient(self.env) as mysql:
+            mysql.query("DELETE FROM admins WHERE username = 'smoke-admin'")
+
+
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]], verbosity=2)

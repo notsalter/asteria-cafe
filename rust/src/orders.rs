@@ -517,43 +517,82 @@ fn constant_time_eq(left: &str, right: &str) -> bool {
     difference == 0
 }
 
-fn query_id(request: &Request) -> Option<String> {
-    let query = request.uri().query()?;
-    let mut found = None;
+/// What PHP's `$_GET['id']` would hold: a decoded string, an array, or nothing.
+enum IdParameter {
+    Missing,
+    Value(String),
+    Array,
+}
+
+fn query_id(request: &Request) -> IdParameter {
+    let Some(query) = request.uri().query() else {
+        return IdParameter::Missing;
+    };
+    let mut found = IdParameter::Missing;
     for pair in query.split('&') {
-        let Some((key, value)) = pair.split_once('=') else {
-            continue;
-        };
+        // A pair without `=` is a valueless parameter, as PHP parses it.
+        let (raw_key, raw_value) = pair.split_once('=').unwrap_or((pair, ""));
+        let key = percent_encoding::percent_decode_str(raw_key)
+            .decode_utf8_lossy()
+            .into_owned();
+        let value = percent_encoding::percent_decode_str(raw_value)
+            .decode_utf8_lossy()
+            .into_owned();
         if key == "id" {
-            found = Some(
-                percent_encoding::percent_decode_str(value)
-                    .decode_utf8_lossy()
-                    .into_owned(),
-            );
+            found = IdParameter::Value(value);
+        } else if key.starts_with("id[") {
+            // `?id[]=x` builds an array in PHP, which is never a valid id.
+            found = IdParameter::Array;
         }
     }
     found
 }
 
 pub async fn show(request: Request) -> (StatusCode, HeaderMap, Json<Value>) {
-    let Some(id) = query_id(&request) else {
-        return match request.session() {
-            Ok(session) if crate::auth::authenticated(session) => list_orders().await,
-            _ => error(StatusCode::UNAUTHORIZED, "Silakan masuk sebagai admin."),
+    let admin = request
+        .session()
+        .map(crate::auth::authenticated)
+        .unwrap_or(false);
+
+    let id = match query_id(&request) {
+        IdParameter::Missing => {
+            return if admin {
+                list_orders().await
+            } else {
+                error(StatusCode::UNAUTHORIZED, "Silakan masuk sebagai admin.")
+            };
+        }
+        IdParameter::Value(id) => id,
+        IdParameter::Array => {
+            if !admin {
+                return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
+            }
+            return error(StatusCode::NOT_FOUND, ORDER_NOT_FOUND);
+        }
+    };
+
+    // An authenticated admin may read any order without the receipt token; the
+    // retained PHP only requires the token for guests.
+    if !admin {
+        let Some(token) = request.header("x-receipt-token") else {
+            return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
         };
-    };
-    let Some(token) = request.header("x-receipt-token") else {
-        return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
-    };
-    if !valid_hex(token, 64) {
-        return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
-    }
-    // The retained PHP checks the token before the id shape, so a malformed id
-    // without a valid token is refused as 403 rather than 404.
-    if !valid_hex(&id, 32) {
+        if !valid_hex(token, 64) {
+            return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
+        }
+        // The retained PHP checks the token before the id shape, so a malformed
+        // id without a valid token is refused as 403 rather than 404.
+        if !valid_hex(&id, 32) {
+            return error(StatusCode::NOT_FOUND, ORDER_NOT_FOUND);
+        }
+    } else if !valid_hex(&id, 32) {
         return error(StatusCode::NOT_FOUND, ORDER_NOT_FOUND);
     }
-    let token = token.to_string();
+
+    let token = request
+        .header("x-receipt-token")
+        .unwrap_or_default()
+        .to_string();
     let order_id = id.clone();
 
     let result = db::query!(
@@ -570,9 +609,13 @@ pub async fn show(request: Request) -> (StatusCode, HeaderMap, Json<Value>) {
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, SERVICE_UNAVAILABLE),
     };
     let Some(row) = rows.pop() else {
-        return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
+        return if admin {
+            error(StatusCode::NOT_FOUND, ORDER_NOT_FOUND)
+        } else {
+            error(StatusCode::FORBIDDEN, RECEIPT_DENIED)
+        };
     };
-    if !constant_time_eq(&row.receipt_token, &token) {
+    if !admin && !constant_time_eq(&row.receipt_token, &token) {
         return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
     }
 

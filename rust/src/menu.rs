@@ -183,7 +183,7 @@ pub async fn index() -> (StatusCode, HeaderMap, Json<serde_json::Value>) {
              WHEN 'Non-kopi' THEN 2
              WHEN 'Makanan' THEN 3
              WHEN 'Manis' THEN 4
-             ELSE 5
+             ELSE 0
          END, id"
     )
     .select_as()

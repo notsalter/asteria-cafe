@@ -1,0 +1,107 @@
+name: Rust foundation CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rust-foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Format, test, lint, and build with pinned Rust
+        run: scripts/rust-check.sh check
+
+      - name: Exercise process smoke against disposable MySQL 8.4
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -L .local ]]; then
+            printf 'Refusing to use a symlinked private directory.\n' >&2
+            exit 1
+          fi
+          mkdir -p .local
+          chmod 700 .local
+          PRIVATE_DIR="$(mktemp -d '.local/rust-ci.XXXXXXXX')"
+          chmod 700 "$PRIVATE_DIR"
+          container_id=''
+          cleanup() {
+            if [[ -n "$container_id" ]]; then
+              docker rm --force "$container_id" >/dev/null 2>&1 || true
+            fi
+            rm -rf -- "$PRIVATE_DIR"
+          }
+          trap cleanup EXIT
+
+          python3 - "$PRIVATE_DIR" <<'PY'
+          import os
+          import secrets
+          import sys
+          from pathlib import Path
+
+          private = Path(sys.argv[1])
+          app_password = secrets.token_hex(32)
+          root_password = secrets.token_hex(32)
+
+          def write_private(path, contents):
+              fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+              with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                  stream.write(contents)
+                  stream.flush()
+                  os.fsync(stream.fileno())
+                  os.fchmod(stream.fileno(), 0o600)
+
+          write_private(
+              private / 'rust-ci-mysql.env',
+              'MYSQL_DATABASE=asteria_test_ci\n'
+              'MYSQL_USER=asteria_ci\n'
+              f'MYSQL_PASSWORD={app_password}\n'
+              f'MYSQL_ROOT_PASSWORD={root_password}\n',
+          )
+          write_private(
+              private / 'rust-ci.env',
+              'APP_ENV=test\n'
+              f'DATABASE_URL=mysql://asteria_ci:{app_password}@127.0.0.1:3306/asteria_test_ci\n',
+          )
+          PY
+
+          container_id="$(docker run --detach --rm \
+            --name "asteria-rust-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --publish 127.0.0.1:3306:3306 \
+            --cpus=1 --memory=1g --pids-limit=256 \
+            --tmpfs /var/lib/mysql:rw,nosuid,nodev,size=512m \
+            --health-cmd='mysqladmin ping -h 127.0.0.1 --silent' \
+            --health-interval=2s --health-timeout=2s --health-retries=90 --health-start-period=15s \
+            --env-file "$PRIVATE_DIR/rust-ci-mysql.env" \
+            mysql:8.4@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00)"
+
+          ready=0
+          for ((attempt = 0; attempt < 90; attempt++)); do
+            health="$(docker inspect --format '{{.State.Health.Status}}' "$container_id" 2>/dev/null || true)"
+            if [[ "$health" == healthy ]]; then
+              ready=1
+              break
+            fi
+            if [[ "$health" == unhealthy ]]; then
+              printf 'Disposable MySQL did not become healthy.\n' >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != 1 ]]; then
+            printf 'Timed out waiting for disposable MySQL 8.4.\n' >&2
+            exit 1
+          fi
+
+          scripts/rust-check.sh smoke "$PRIVATE_DIR/rust-ci.env"

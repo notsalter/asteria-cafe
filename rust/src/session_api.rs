@@ -4,6 +4,7 @@
 use axum::http::{HeaderMap, StatusCode};
 use laravel::prelude::*;
 
+use crate::auth::authenticated;
 use crate::menu::api_response;
 use crate::security::csrf_token;
 
@@ -18,7 +19,7 @@ pub async fn show(
         StatusCode::OK,
         serde_json::json!({
             "csrf_token": csrf_token(&session),
-            "authenticated": false,
+            "authenticated": authenticated(&session),
         }),
     )
 }

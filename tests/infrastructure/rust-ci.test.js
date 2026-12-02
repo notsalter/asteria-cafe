@@ -319,6 +319,61 @@ test('smoke stages nested non-writable MySQL libraries without DAC override and 
   });
 });
 
+test('menu smoke stores its temporary MySQL config outside the read-only project target', async () => {
+  const fixture = await mkdtemp(path.join(os.tmpdir(), 'asteria-rust-menu-smoke-test-'));
+  const project = path.join(fixture, 'project');
+  const smokeDir = path.join(project, 'rust/tests');
+  const target = path.join(project, 'rust/target');
+  const bin = path.join(fixture, 'bin');
+  const tmp = path.join(fixture, 'tmp');
+  const mysql = path.join(bin, 'mysql');
+  const probe = path.join(fixture, 'probe.py');
+  try {
+    await mkdir(smokeDir, { recursive: true });
+    await mkdir(target, { mode: 0o555 });
+    await mkdir(bin, { recursive: true });
+    await mkdir(tmp, { mode: 0o700 });
+    await copyFile(path.join(root, 'rust/tests/menu_smoke.py'), path.join(smokeDir, 'menu_smoke.py'));
+    await writeFile(mysql, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    await writeFile(probe, [
+      'import importlib.util',
+      'import pathlib',
+      'import sys',
+      '',
+      'source = pathlib.Path(sys.argv[1])',
+      'spec = importlib.util.spec_from_file_location("menu_smoke", source)',
+      'module = importlib.util.module_from_spec(spec)',
+      'spec.loader.exec_module(module)',
+      'client = module.MysqlClient({"DATABASE_URL": "mysql://asteria_ci:test@127.0.0.1:3306/asteria_test"})',
+      'with client:',
+      '    assert client.option_file is not None',
+      '    assert client.option_file.exists()',
+      '    assert client.option_file.stat().st_mode & 0o777 == 0o600',
+      '    assert client.option_file.parent == pathlib.Path(sys.argv[3])',
+      '    print(client.option_file.parent)',
+      'assert not client.option_file.exists()',
+      '',
+    ].join('\n'));
+
+    const restricted = process.getuid?.() === 0;
+    const command = restricted ? 'setpriv' : 'python3';
+    const args = restricted
+      ? ['--bounding-set=-dac_override,-dac_read_search', '--no-new-privs', 'python3', probe, path.join(smokeDir, 'menu_smoke.py'), target, tmp]
+      : [probe, path.join(smokeDir, 'menu_smoke.py'), target, tmp];
+    const result = spawnSync(command, args, {
+      cwd: fixture,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp },
+    });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.equal(result.stdout.trim(), tmp);
+  } finally {
+    await chmod(target, 0o755);
+    await rm(fixture, { recursive: true, force: true });
+    await assert.rejects(lstat(fixture), { code: 'ENOENT' });
+  }
+});
+
 test('runtime guide gives reproducible local build, test, actual-MySQL smoke and serve steps', async () => {
   const guide = await readRepoFile('docs/RUST-RUNTIME.md');
 

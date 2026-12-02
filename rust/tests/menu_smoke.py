@@ -87,9 +87,7 @@ class MysqlClient:
         self.option_file = None
 
     def __enter__(self):
-        target_dir = Path(__file__).resolve().parents[1] / "target"
-        target_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fd, name = tempfile.mkstemp(prefix=".mysql-test-", suffix=".cnf", dir=target_dir)
+        fd, name = tempfile.mkstemp(prefix=".mysql-test-", suffix=".cnf")
         self.option_file = Path(name)
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w") as options:

@@ -52,9 +52,9 @@ const TAKEAWAY_TABLE: &str = "Pesanan bawa pulang tidak memakai nomor meja.";
 const IDEMPOTENCY_KEY: &str = "Kunci idempotensi tidak valid.";
 const LINE_COUNT: &str = "Pesanan harus berisi 1–30 baris.";
 const LINE_SHAPE: &str = "Item atau jumlah tidak valid; jumlah harus 1–20, tanpa duplikat.";
-const DUPLICATE_KEY: &str = "Kunci sudah digunakan untuk pesanan berbeda.";
-const RECEIPT_DENIED: &str = "Akses struk ditolak.";
-const ORDER_NOT_FOUND: &str = "Pesanan tidak ditemukan.";
+pub const DUPLICATE_KEY: &str = "Kunci sudah digunakan untuk pesanan berbeda.";
+pub const RECEIPT_DENIED: &str = "Akses struk ditolak.";
+pub const ORDER_NOT_FOUND: &str = "Pesanan tidak ditemukan.";
 
 fn unprocessable(message: &str) -> OrderError {
     OrderError::Unprocessable(message.to_string())
@@ -164,16 +164,4 @@ pub fn canonical_request(order: &ValidOrder) -> String {
 /// Tax follows the retained PHP rounding: `intdiv(subtotal + 5, 10)`.
 pub fn tax_for(subtotal: u64) -> u64 {
     (subtotal + 5) / 10
-}
-
-pub fn duplicate_key_error() -> OrderError {
-    OrderError::Conflict(DUPLICATE_KEY.to_string())
-}
-
-pub fn receipt_denied_error() -> OrderError {
-    OrderError::ReceiptDenied(RECEIPT_DENIED.to_string())
-}
-
-pub fn order_not_found_error() -> OrderError {
-    OrderError::NotFound(ORDER_NOT_FOUND.to_string())
 }

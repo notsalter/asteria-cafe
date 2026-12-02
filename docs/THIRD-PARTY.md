@@ -14,6 +14,8 @@ This file records third-party software that Asteria Cafe bundles or uses for dev
 PHP remains the default runtime during the foundation milestone. The Rust path uses these crates; the license identifiers below match their pinned, published Cargo manifests:
 
 - `laravel-rust` 0.1.3, `MIT`.
+- `axum` 0.8.9, `MIT`. Used for the JSON body extractor on the checkout handler; already present in the framework's resolved graph.
+- `getrandom` 0.3.4, `MIT OR Apache-2.0`. Used for order ids and receipt tokens.
 - `serde` 1.0.229, `MIT OR Apache-2.0`.
 - `serde_json` 1.0.154, `MIT OR Apache-2.0`.
 - `sqlx-mysql` 0.9.1, `MIT OR Apache-2.0`. This is the MySQL driver resolved through the framework's `database-mysql` feature, not an additional direct application dependency.

@@ -135,7 +135,9 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "getrandom 0.3.4",
+ "http-body-util",
  "laravel-rust",
+ "percent-encoding",
  "serde",
  "serde_json",
 ]

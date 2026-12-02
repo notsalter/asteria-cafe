@@ -202,6 +202,30 @@ fn rejects_duplicate_ids_and_out_of_range_quantities() {
 }
 
 #[test]
+fn takeaway_rejects_any_table_with_the_php_message() {
+    for table in [json!(4), json!(0), json!(51), json!("3"), json!(3.5)] {
+        let mut value = base();
+        value["table_number"] = table;
+        assert_eq!(
+            order(value).unwrap_err(),
+            OrderError::Unprocessable("Pesanan bawa pulang tidak memakai nomor meja.".into())
+        );
+    }
+}
+
+#[test]
+fn non_object_items_use_the_php_message() {
+    for item in [json!("x"), json!(null), json!(7)] {
+        let mut value = base();
+        value["items"] = json!([item]);
+        assert_eq!(
+            order(value).unwrap_err(),
+            OrderError::Unprocessable("Item tidak valid.".into())
+        );
+    }
+}
+
+#[test]
 fn canonical_request_sorts_items_and_ignores_input_order() {
     let mut first = base();
     first["items"] = json!([

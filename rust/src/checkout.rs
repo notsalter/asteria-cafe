@@ -51,6 +51,7 @@ const TABLE_RANGE: &str = "Nomor meja harus 1–50.";
 const TAKEAWAY_TABLE: &str = "Pesanan bawa pulang tidak memakai nomor meja.";
 const IDEMPOTENCY_KEY: &str = "Kunci idempotensi tidak valid.";
 const LINE_COUNT: &str = "Pesanan harus berisi 1–30 baris.";
+const ITEM_SHAPE: &str = "Item tidak valid.";
 const LINE_SHAPE: &str = "Item atau jumlah tidak valid; jumlah harus 1–20, tanpa duplikat.";
 pub const DUPLICATE_KEY: &str = "Kunci sudah digunakan untuk pesanan berbeda.";
 pub const RECEIPT_DENIED: &str = "Akses struk ditolak.";
@@ -92,18 +93,19 @@ pub fn validate_order(input: &Value) -> Result<ValidOrder, OrderError> {
         _ => return Err(unprocessable(ORDER_TYPE)),
     };
 
-    let table_number = match input.get("table_number") {
-        None | Some(Value::Null) => None,
-        Some(value) => match value.as_u64() {
-            Some(table) if (1..=50).contains(&table) => Some(table as u8),
-            _ => return Err(unprocessable(TABLE_RANGE)),
+    let table_number = match order_type {
+        OrderType::DineIn => match input.get("table_number") {
+            Some(value) => match value.as_u64() {
+                Some(table) if (1..=50).contains(&table) => Some(table as u8),
+                _ => return Err(unprocessable(TABLE_RANGE)),
+            },
+            None => return Err(unprocessable(TABLE_RANGE)),
+        },
+        OrderType::Takeaway => match input.get("table_number") {
+            None | Some(Value::Null) => None,
+            Some(_) => return Err(unprocessable(TAKEAWAY_TABLE)),
         },
     };
-    match (order_type, table_number) {
-        (OrderType::DineIn, None) => return Err(unprocessable(TABLE_RANGE)),
-        (OrderType::Takeaway, Some(_)) => return Err(unprocessable(TAKEAWAY_TABLE)),
-        _ => {}
-    }
 
     let idempotency_key = match input.get("idempotency_key").and_then(Value::as_str) {
         Some(key) if (16..=128).contains(&key.len()) && allowed_charset(key) => key.to_string(),
@@ -117,6 +119,9 @@ pub fn validate_order(input: &Value) -> Result<ValidOrder, OrderError> {
 
     let mut lines: Vec<OrderLine> = Vec::with_capacity(items.len());
     for item in items {
+        if !item.is_object() {
+            return Err(unprocessable(ITEM_SHAPE));
+        }
         let id = match item.get("id").and_then(Value::as_str) {
             Some(id) if (1..=64).contains(&id.len()) && allowed_charset(id) => id.to_string(),
             _ => return Err(unprocessable(LINE_SHAPE)),

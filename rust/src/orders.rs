@@ -1,4 +1,7 @@
-use axum::body::Bytes;
+use std::ffi::OsStr;
+
+use axum::body::Body;
+use http_body_util::{BodyExt, Limited};
 use laravel::db::{self, AnyTransaction, FromRow};
 use laravel::http::{HeaderMap, Json, Request, StatusCode};
 use serde_json::{Value, json};
@@ -49,6 +52,18 @@ enum Checkout {
     Conflict,
     Rejected(String),
     Unavailable,
+}
+
+fn injected_failure_requested() -> bool {
+    #[cfg(debug_assertions)]
+    {
+        // Test-only hook: debug builds only, and only the exact value "1".
+        std::env::var_os("ASTERIA_TEST_FAIL_ORDER_WRITE").as_deref() == Some(OsStr::new("1"))
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        false
+    }
 }
 
 fn error(status: StatusCode, message: &str) -> (StatusCode, HeaderMap, Json<Value>) {
@@ -213,9 +228,13 @@ async fn checkout(
     let table_number = order.table_number;
     let idempotency_key = order.idempotency_key.clone();
     let fingerprint = fingerprint.to_string();
-    let subtotal = subtotal as u32;
-    let tax = tax as u32;
-    let total = total as u32;
+    let (Ok(subtotal), Ok(tax), Ok(total)) = (
+        u32::try_from(subtotal),
+        u32::try_from(tax),
+        u32::try_from(total),
+    ) else {
+        return Ok(Checkout::Unavailable);
+    };
 
     db::query!(
         tx,
@@ -245,7 +264,7 @@ async fn checkout(
     // Test-only fault injection: the injected error must roll the whole
     // transaction back, so the process-level rollback test can prove that no
     // partial order survives. Never enabled outside an explicit test run.
-    if std::env::var_os("ASTERIA_TEST_FAIL_ORDER_WRITE").is_some() {
+    if injected_failure_requested() {
         return Err(laravel::Error::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             std::io::Error::other("injected order write failure"),
@@ -283,7 +302,7 @@ fn json_body(body: &[u8]) -> Result<Value, (StatusCode, &'static str)> {
     Ok(value)
 }
 
-pub async fn create(headers: HeaderMap, body: Bytes) -> (StatusCode, HeaderMap, Json<Value>) {
+pub async fn create(headers: HeaderMap, body: Body) -> (StatusCode, HeaderMap, Json<Value>) {
     let content_type = headers
         .get("content-type")
         .and_then(|value| value.to_str().ok())
@@ -302,6 +321,12 @@ pub async fn create(headers: HeaderMap, body: Bytes) -> (StatusCode, HeaderMap, 
             "Gunakan application/json.",
         );
     }
+    let body = match Limited::new(body, BODY_LIMIT).collect().await {
+        Ok(collected) => collected.to_bytes(),
+        Err(_) => {
+            return error(StatusCode::PAYLOAD_TOO_LARGE, "Permintaan terlalu besar.");
+        }
+    };
     let input = match json_body(&body) {
         Ok(value) => value,
         Err((status, message)) => return error(status, message),
@@ -355,29 +380,36 @@ fn constant_time_eq(left: &str, right: &str) -> bool {
 
 fn query_id(request: &Request) -> Option<String> {
     let query = request.uri().query()?;
+    let mut found = None;
     for pair in query.split('&') {
         let Some((key, value)) = pair.split_once('=') else {
             continue;
         };
         if key == "id" {
-            return Some(value.to_string());
+            found = Some(
+                percent_encoding::percent_decode_str(value)
+                    .decode_utf8_lossy()
+                    .into_owned(),
+            );
         }
     }
-    None
+    found
 }
 
 pub async fn show(request: Request) -> (StatusCode, HeaderMap, Json<Value>) {
     let Some(id) = query_id(&request) else {
         return error(StatusCode::UNAUTHORIZED, "Silakan masuk sebagai admin.");
     };
-    if !valid_hex(&id, 32) {
-        return error(StatusCode::NOT_FOUND, ORDER_NOT_FOUND);
-    }
     let Some(token) = request.header("x-receipt-token") else {
         return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
     };
     if !valid_hex(token, 64) {
         return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
+    }
+    // The retained PHP checks the token before the id shape, so a malformed id
+    // without a valid token is refused as 403 rather than 404.
+    if !valid_hex(&id, 32) {
+        return error(StatusCode::NOT_FOUND, ORDER_NOT_FOUND);
     }
     let token = token.to_string();
     let order_id = id.clone();

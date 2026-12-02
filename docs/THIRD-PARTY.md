@@ -16,6 +16,8 @@ PHP remains the default runtime during the foundation milestone. The Rust path u
 - `laravel-rust` 0.1.3, `MIT`.
 - `axum` 0.8.9, `MIT`. Used for the JSON body extractor on the checkout handler; already present in the framework's resolved graph.
 - `getrandom` 0.3.4, `MIT OR Apache-2.0`. Used for order ids and receipt tokens.
+- `http-body-util` 0.1.5, `MIT`. Used to enforce the 64 KiB checkout body limit before buffering the whole payload.
+- `percent-encoding` 2.3.2, `MIT OR Apache-2.0`. Used to decode the receipt id query parameter like PHP's `$_GET`.
 - `serde` 1.0.229, `MIT OR Apache-2.0`.
 - `serde_json` 1.0.154, `MIT OR Apache-2.0`.
 - `sqlx-mysql` 0.9.1, `MIT OR Apache-2.0`. This is the MySQL driver resolved through the framework's `database-mysql` feature, not an additional direct application dependency.

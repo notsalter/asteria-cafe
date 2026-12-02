@@ -2,7 +2,7 @@ use laravel::db::AnyTransaction;
 
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     tx.query(
-        "CREATE TABLE orders (
+        "CREATE TABLE IF NOT EXISTS orders (
             id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
             customer_name VARCHAR(80) NOT NULL,
             order_type ENUM('dine-in','takeaway') NOT NULL,
@@ -23,7 +23,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     .await?;
 
     tx.query(
-        "CREATE TABLE order_items (
+        "CREATE TABLE IF NOT EXISTS order_items (
             order_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
             menu_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
             name VARCHAR(120) NOT NULL,

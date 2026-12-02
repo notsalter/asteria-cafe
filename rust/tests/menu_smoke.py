@@ -419,6 +419,10 @@ class MenuSmoke(unittest.TestCase):
         assert status == 403, "an unknown order must not reveal its existence"
         status, _, body = http_request(self.base + "/api/orders.php?id=zz", headers={"x-receipt-token": token})
         assert status == 404 and json_payload(body, "bad id body must be valid JSON") == {"error": "Pesanan tidak ditemukan."}
+        status, _, body = http_request(self.base + "/api/orders.php?id=zz")
+        assert status == 403 and json_payload(body, "token-first body must be valid JSON") == {"error": "Akses struk ditolak."}, (
+            "the token check must precede the id-shape check, as in the retained PHP"
+        )
         status, _, body = http_request(self.base + "/api/orders.php")
         assert status == 401 and json_payload(body, "guest list body must be valid JSON") == {"error": "Silakan masuk sebagai admin."}
         status, headers, body = http_request(self.base + "/api/orders.php", method="PUT")
@@ -436,6 +440,9 @@ class MenuSmoke(unittest.TestCase):
         cases = [
             (self.checkout_payload(key, name="  "), "Nama harus berisi 1–80 karakter."),
             (self.checkout_payload(key, order_type="dine-in"), "Nomor meja harus 1–50."),
+            (self.checkout_payload(key, table=0), "Pesanan bawa pulang tidak memakai nomor meja."),
+            (self.checkout_payload(key, table=51), "Pesanan bawa pulang tidak memakai nomor meja."),
+            (self.checkout_payload(key, items=["x"]), "Item tidak valid."),
             (
                 self.checkout_payload(key, items=[{"id": "kopi-susu", "quantity": 1}, {"id": "kopi-susu", "quantity": 2}]),
                 "Item atau jumlah tidak valid; jumlah harus 1–20, tanpa duplikat.",
@@ -454,6 +461,25 @@ class MenuSmoke(unittest.TestCase):
         status, _, body = http_request(self.base + "/api/orders.php", method="POST")
         assert status == 415, "a non-JSON content type must return HTTP 415"
         assert json_payload(body, "415 body must be valid JSON") == {"error": "Gunakan application/json."}
+
+        oversize = json.dumps({"customer_name": "Sari", "padding": "a" * 70_000}).encode("utf-8")
+        request = Request(
+            self.base + "/api/orders.php",
+            data=oversize,
+            method="POST",
+            headers={"content-type": "application/json"},
+        )
+        try:
+            try:
+                response = urlopen(request, timeout=10)
+            except HTTPError as error:
+                response = error
+            with response:
+                status, body = response.status, response.read()
+        except (OSError, URLError, TimeoutError):
+            raise AssertionError("oversize request did not receive a response") from None
+        assert status == 413, "a body just over the 64 KiB contract must return HTTP 413"
+        assert json_payload(body, "oversize body must be valid JSON") == {"error": "Permintaan terlalu besar."}
 
     def test_07_unavailable_menu_is_rejected_without_writing(self):
         with MysqlClient(self.env) as mysql:
@@ -494,15 +520,48 @@ class MenuSmoke(unittest.TestCase):
         key = "smoke-" + secrets.token_hex(8)
         payload = self.checkout_payload(key)
 
-        def submit():
-            return json_request(self.base + "/api/orders.php", payload)[0]
+        def submit(body):
+            status, _, raw = json_request(self.base + "/api/orders.php", body)
+            return status, raw
 
         with ThreadPoolExecutor(max_workers=6) as pool:
-            statuses = list(pool.map(lambda _: submit(), range(6)))
+            results = list(pool.map(lambda _: submit(payload), range(6)))
+        statuses = [status for status, _ in results]
         assert set(statuses) <= {200, 201}, f"concurrent retries must replay or create, saw {statuses}"
         assert 201 in statuses, "one concurrent request must create the order"
+        orders = [json_payload(raw, "concurrent body must be valid JSON")["order"] for _, raw in results]
+        assert len({order["id"] for order in orders}) == 1, "every replay must return the same order id"
+        assert len({order["receipt_token"] for order in orders}) == 1, "every replay must return the same receipt token"
+
         with MysqlClient(self.env) as mysql:
             assert mysql.query(f"SELECT COUNT(*) FROM orders WHERE idempotency_key = '{key}'") == "1", "concurrent retries must create exactly one order"
+
+        # Same key, different payloads, racing: exactly one winner, no extra rows,
+        # and every loser must be a 409 rather than a replay of the winner.
+        conflict_key = "smoke-" + secrets.token_hex(8)
+        first = self.checkout_payload(conflict_key, items=[{"id": "kopi-susu", "quantity": 1}])
+        second = self.checkout_payload(conflict_key, items=[{"id": "kopi-susu", "quantity": 2}])
+
+        def submit_conflict(body):
+            status, _, raw = json_request(self.base + "/api/orders.php", body)
+            if status in (200, 201):
+                return status, json_payload(raw, "conflict body must be valid JSON")["order"]["items"][0]["quantity"]
+            return status, None
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            conflict_results = list(pool.map(lambda index: submit_conflict(first if index % 2 else second), range(6)))
+        conflict_statuses = [status for status, _ in conflict_results]
+        assert conflict_statuses.count(201) == 1, f"exactly one conflicting request must win, saw {conflict_statuses}"
+        winner = next(quantity for status, quantity in conflict_results if status == 201)
+        for status, quantity in conflict_results:
+            if status == 201:
+                continue
+            if status == 200:
+                assert quantity == winner, "a replay must carry the winning payload only"
+            else:
+                assert status == 409, f"losing conflicting requests must return 409, saw {conflict_statuses}"
+        with MysqlClient(self.env) as mysql:
+            assert mysql.query(f"SELECT COUNT(*) FROM orders WHERE idempotency_key = '{conflict_key}'") == "1", "a conflicting race must create exactly one order"
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -61,7 +61,10 @@ async function withWrapperFixture(run) {
       mkdir(path.join(rust, 'tests'), { recursive: true }),
       mkdir(data, { recursive: true }),
       mkdir(bin, { recursive: true }),
+      mkdir(path.join(fixture, 'mysql-lib64/pm-utils/module.d'), { recursive: true }),
     ]);
+    await writeFile(path.join(fixture, 'mysql-lib64/libssl.so.3'), 'fake shared library');
+    await writeFile(path.join(fixture, 'mysql-lib64/pm-utils/module.d/libmysqlclient.so.24'), 'nested client library');
     await copyFile(path.join(root, 'scripts/rust-check.sh'), path.join(scripts, 'rust-check.sh'));
     await chmod(path.join(scripts, 'rust-check.sh'), 0o700);
     await writeFile(path.join(rust, 'Cargo.toml'), '[package]\nname="fixture"\n');
@@ -72,10 +75,12 @@ async function withWrapperFixture(run) {
     await writeFile(path.join(rust, 'tests/menu_smoke.py'), '# fixture\n');
     const dockerLog = path.join(fixture, 'docker-args');
     const dockerSnapshot = path.join(fixture, 'stage-snapshot');
+    const libraryTree = path.join(fixture, 'mysql-lib64');
     const pythonLog = path.join(fixture, 'python-args');
     const pythonEnvLog = path.join(fixture, 'python-env');
     const docker = path.join(bin, 'docker');
     const python = path.join(bin, 'python3');
+    const hostPython = spawnSync('sh', ['-c', 'command -v python3'], { encoding: 'utf8' });
     await writeFile(docker, [
       '#!/bin/sh',
       'if [ "$1" = create ]; then printf fixture-mysql-client; exit 0; fi',
@@ -86,7 +91,14 @@ async function withWrapperFixture(run) {
       '  mkdir -p "$(dirname "$destination")"',
       '  case "$source" in',
       '    */usr/bin/mysql) printf fake-mysql-client > "$destination" ;;',
-      '    */lib64/.) mkdir -p "$destination"; printf fake-library > "$destination/libssl.so.3" ;;',
+      '    */lib64/.)',
+      '      if [ "$destination" = "-" ]; then',
+      '        tar -C "$MYSQL_FIXTURE_LIB64" -cf - .',
+      '      else',
+      '        printf \'mkdirat %s/pm-utils/module.d: permission denied\\n\' "$destination" >&2',
+      '        exit 1',
+      '      fi',
+      '      ;;',
       '    */usr/share/mysql-8.4/charsets) mkdir -p "$destination"; printf fake-charset > "$destination/Index.xml" ;;',
       '    *) exit 1 ;;',
       '  esac',
@@ -125,11 +137,26 @@ async function withWrapperFixture(run) {
       'fi',
       '',
     ].join('\n'));
-    await writeFile(python, '#!/bin/sh\\nprintf \'%s\\0\' "$@" > "$PYTHON_CALL_LOG"\\nprintf \'%s\' "${ASTERIA_TEST_ENV:-}" > "$PYTHON_ENV_LOG"\\n');
+    await writeFile(python, [
+      '#!/bin/sh',
+      'if [ "$1" = "-c" ]; then exec "$HOST_PYTHON3" "$@"; fi',
+      'printf \'%s\\0\' "$@" > "$PYTHON_CALL_LOG"',
+      'printf \'%s\' "${ASTERIA_TEST_ENV:-}" > "$PYTHON_ENV_LOG"',
+      '',
+    ].join('\n'));
     await Promise.all([chmod(docker, 0o700), chmod(python, 0o700)]);
-    await run({ fixture, helper: path.join(scripts, 'rust-check.sh'), bin, dockerLog, dockerSnapshot, pythonLog, pythonEnvLog });
+    await run({ fixture, helper: path.join(scripts, 'rust-check.sh'), bin, dockerLog, dockerSnapshot, pythonLog, pythonEnvLog, hostPython: hostPython.stdout.trim(), libraryTree });
   } finally {
+    for (const relativePath of ['mysql-lib64/pm-utils', 'mysql-lib64/pm-utils/module.d']) {
+      const directory = path.join(fixture, relativePath);
+      try {
+        if ((await lstat(directory)).isDirectory()) await chmod(directory, 0o755);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
     await rm(fixture, { recursive: true, force: true });
+    await assert.rejects(lstat(fixture), { code: 'ENOENT' });
   }
 }
 
@@ -143,6 +170,25 @@ function spawnHelper(helper, args, fixtureEnv = {}) {
       ...fixtureEnv,
     },
   });
+}
+
+function spawnHelperWithoutDacOverride(helper, args, fixtureEnv = {}) {
+  const restrictedRoot = process.getuid?.() === 0;
+  const command = restrictedRoot ? 'setpriv' : 'bash';
+  const commandArgs = restrictedRoot
+    ? ['--bounding-set=-dac_override,-dac_read_search', '--no-new-privs', 'bash', helper, ...args]
+    : [helper, ...args];
+  const result = spawnSync(command, commandArgs, {
+    cwd: path.dirname(path.dirname(helper)),
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${fixtureEnv.bin ?? ''}${path.delimiter}${process.env.PATH}`,
+      ...fixtureEnv,
+    },
+  });
+  if (restrictedRoot) assert.equal(result.error, undefined, 'setpriv must be available to run without DAC override');
+  return result;
 }
 
 test('Rust wrapper help is local and does not need Docker or expose environment values', async () => {
@@ -192,7 +238,8 @@ test('build checks run only in a restricted digest-pinned Rust container with ex
 });
 
 test('process smoke runs in the pinned runtime with only a private staged env file', async () => {
-  await withWrapperFixture(async ({ fixture, helper, bin, dockerLog, dockerSnapshot }) => {
+  await withWrapperFixture(async ({ fixture, helper, bin, dockerLog, dockerSnapshot, hostPython, libraryTree }) => {
+    assert.ok(hostPython, 'Python 3 is required for smoke staging tests');
     const state = path.join(fixture, '.local');
     const binary = path.join(state, 'rust-target/debug/asteria-cafe-rust');
     const envFile = path.join(state, 'rust.env');
@@ -204,6 +251,8 @@ test('process smoke runs in the pinned runtime with only a private staged env fi
       bin: bin.toString(),
       DOCKER_CALL_LOG: dockerLog,
       DOCKER_STAGE_SNAPSHOT: dockerSnapshot,
+      HOST_PYTHON3: hostPython,
+      MYSQL_FIXTURE_LIB64: libraryTree,
     });
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
     const args = (await readFile(dockerLog)).toString().split('\0').filter(Boolean);
@@ -230,6 +279,46 @@ test('process smoke runs in the pinned runtime with only a private staged env fi
   });
 });
 
+test('smoke stages nested non-writable MySQL libraries without DAC override and cleans the private stage', async () => {
+  await withWrapperFixture(async ({ fixture, helper, bin, dockerLog, dockerSnapshot, hostPython }) => {
+    assert.ok(hostPython, 'Python 3 is required for smoke staging tests');
+    const state = path.join(fixture, '.local');
+    const binary = path.join(state, 'rust-target/debug/asteria-cafe-rust');
+    const envFile = path.join(state, 'rust.env');
+    const libraryTree = path.join(fixture, 'mysql-lib64');
+    const nested = path.join(libraryTree, 'pm-utils/module.d');
+    await mkdir(path.dirname(binary), { recursive: true });
+    await mkdir(nested, { recursive: true });
+    await writeFile(binary, 'test binary placeholder', { mode: 0o700 });
+    await writeFile(envFile, 'APP_ENV=test\nDATABASE_URL=mysql://asteria_ci:***@127.0.0.1:13370/asteria_rust\n', { mode: 0o600 });
+    await writeFile(path.join(libraryTree, 'libssl.so.3'), 'fake shared library');
+    await writeFile(path.join(libraryTree, 'libc.so.6'), 'glibc shadow must be removed');
+    await writeFile(path.join(nested, 'libmysqlclient.so.24'), 'nested client library');
+    await symlink('libssl.so.3', path.join(libraryTree, 'libssl.so'));
+    await symlink('/etc/asteria-placeholder', path.join(libraryTree, 'libnssckbi.so'));
+    await chmod(path.join(libraryTree, 'pm-utils'), 0o555);
+    await chmod(nested, 0o555);
+
+    const result = spawnHelperWithoutDacOverride(helper, ['smoke', envFile], {
+      bin: bin.toString(),
+      DOCKER_CALL_LOG: dockerLog,
+      DOCKER_STAGE_SNAPSHOT: dockerSnapshot,
+      HOST_PYTHON3: hostPython,
+      MYSQL_FIXTURE_LIB64: libraryTree,
+    });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.doesNotMatch(result.stderr, /pm-utils\/module\.d: permission denied/i);
+    assert.equal(await readFile(path.join(dockerSnapshot, 'mysql/lib64/pm-utils/module.d/libmysqlclient.so.24'), 'utf8'), 'nested client library');
+    assert.equal(await readlink(path.join(dockerSnapshot, 'mysql/lib64/libssl.so')), 'libssl.so.3');
+    assert.equal(await readlink(path.join(dockerSnapshot, 'mysql/lib64/libnssckbi.so')), '/etc/asteria-placeholder');
+    await assert.rejects(lstat(path.join(dockerSnapshot, 'mysql/lib64/libc.so.6')), { code: 'ENOENT' });
+    assert.deepEqual((await readdir(state)).filter((name) => name.startsWith('rust-smoke.')), []);
+    const args = (await readFile(dockerLog)).toString().split('\0').filter(Boolean);
+    assert.ok(args.includes('ASTERIA_TEST_ENV=/workspace/.local/rust.env'));
+    assert.doesNotMatch(args.join('\n') + result.stdout + result.stderr, /smoke-token-marker/);
+  });
+});
+
 test('runtime guide gives reproducible local build, test, actual-MySQL smoke and serve steps', async () => {
   const guide = await readRepoFile('docs/RUST-RUNTIME.md');
 
@@ -243,6 +332,7 @@ test('runtime guide gives reproducible local build, test, actual-MySQL smoke and
     'cargo build --locked',
     'MySQL 8.4',
     'rust:1.99-slim',
+    'Host Python 3',
     '127.0.0.1',
     '/up',
     '/api/menu.php',

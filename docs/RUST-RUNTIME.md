@@ -5,6 +5,7 @@ This is an opt-in development runtime for the first Rust foundation milestone. T
 ## Requirements
 
 - Linux with Docker Engine and Docker Compose v2.
+- Host Python 3 for safely staging the MySQL client library archive during smoke; no third-party Python packages are required.
 - Network access for the first Rust check so Cargo and rustup can retrieve locked crate sources and the pinned Rust 1.99.1 components.
 - The project files `rust/`, `data/menu.json`, and the committed `rust/Cargo.lock`.
 

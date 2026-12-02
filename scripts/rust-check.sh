@@ -118,7 +118,110 @@ smoke() {
 
   MYSQL_CLIENT_ID="$(docker create "$MYSQL_IMAGE")"
   docker cp "$MYSQL_CLIENT_ID:/usr/bin/mysql" "$SMOKE_STAGE/mysql/bin/mysql.real"
-  docker cp "$MYSQL_CLIENT_ID:/lib64/." "$SMOKE_STAGE/mysql/lib64/"
+  docker cp "$MYSQL_CLIENT_ID:/lib64/." - |
+    python3 -c '
+import os
+import shutil
+import stat
+import sys
+import tarfile
+
+root_fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+os.umask(0o077)
+seen = set()
+
+def safe_parts(name):
+    if name.startswith("/"):
+        raise ValueError("absolute MySQL library archive path")
+    parts = [part for part in name.split("/") if part not in ("", ".")]
+    if any(part == ".." for part in parts):
+        raise ValueError("parent traversal in MySQL library archive path")
+    return parts
+
+def open_directory(parts):
+    fd = os.dup(root_fd)
+    try:
+        for part in parts:
+            try:
+                os.mkdir(part, 0o700, dir_fd=fd)
+            except FileExistsError:
+                pass
+            next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.fchmod(next_fd, 0o700)
+            os.close(fd)
+            fd = next_fd
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+def safe_link_parts(parent, target):
+    if not target:
+        raise ValueError("empty MySQL library symlink target")
+    if target.startswith("/"):
+        # Preserve absolute source links, but never follow them during staging.
+        return
+    result = list(parent)
+    for part in target.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not result:
+                raise ValueError("MySQL library symlink escapes the private stage")
+            result.pop()
+        else:
+            result.append(part)
+    return result
+
+try:
+    with tarfile.open(fileobj=sys.stdin.buffer, mode="r|*") as archive:
+        for member in archive:
+            parts = safe_parts(member.name)
+            if not parts:
+                if not member.isdir():
+                    raise ValueError("unexpected non-directory MySQL archive root")
+                continue
+            key = tuple(parts)
+            if member.isdir():
+                directory_fd = open_directory(parts)
+                os.close(directory_fd)
+                continue
+            if key in seen:
+                raise ValueError("duplicate MySQL library archive path")
+            seen.add(key)
+            parent_fd = open_directory(parts[:-1])
+            try:
+                leaf = parts[-1]
+                if member.isfile():
+                    source = archive.extractfile(member)
+                    if source is None:
+                        raise ValueError("missing MySQL library file data")
+                    mode = 0o600 | (member.mode & 0o100)
+                    file_fd = os.open(leaf, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode, dir_fd=parent_fd)
+                    with os.fdopen(file_fd, "wb") as output, source:
+                        shutil.copyfileobj(source, output)
+                elif member.issym():
+                    safe_link_parts(parts[:-1], member.linkname)
+                    os.symlink(member.linkname, leaf, dir_fd=parent_fd)
+                elif member.islnk():
+                    link_parts = safe_parts(member.linkname)
+                    if not link_parts:
+                        raise ValueError("invalid MySQL library hardlink target")
+                    link_parent_fd = open_directory(link_parts[:-1])
+                    try:
+                        linked = os.stat(link_parts[-1], dir_fd=link_parent_fd, follow_symlinks=False)
+                        if not stat.S_ISREG(linked.st_mode):
+                            raise ValueError("MySQL library hardlink target is not a regular file")
+                        os.link(link_parts[-1], leaf, src_dir_fd=link_parent_fd, dst_dir_fd=parent_fd, follow_symlinks=False)
+                    finally:
+                        os.close(link_parent_fd)
+                else:
+                    raise ValueError("unsupported MySQL library archive entry")
+            finally:
+                os.close(parent_fd)
+finally:
+    os.close(root_fd)
+' "$SMOKE_STAGE/mysql/lib64"
   docker cp "$MYSQL_CLIENT_ID:/usr/share/mysql-8.4/charsets" "$SMOKE_STAGE/mysql/share/charsets"
   # Keep the MySQL client libraries but never shadow Debian's glibc in the
   # Python runtime. The client wrapper supplies its private library path.

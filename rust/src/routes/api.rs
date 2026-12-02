@@ -6,7 +6,10 @@ pub fn routes(route: &mut Router) {
     route
         .get("/session.php", crate::session_api::show)
         .middleware(laravel::session::StartSession);
-    route.post("/orders.php", crate::orders::create);
+    route
+        .post("/orders.php", crate::orders::create)
+        .middleware(laravel::session::StartSession)
+        .middleware(crate::security::VerifyCsrfToken);
     route.get("/orders.php", crate::orders::show);
     route.on(
         &[

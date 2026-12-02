@@ -4,9 +4,52 @@
 //! the session and requires it in `X-CSRF-Token` on every state-changing
 //! request. The same shape and failure response are used here.
 
+use axum::http::StatusCode;
+use laravel::http::{Method, Middleware, Next, Request, Response};
 use laravel::prelude::*;
 
 pub const CSRF_SESSION_KEY: &str = "csrf_token";
+
+/// Rejects state-changing requests without the session's CSRF token, sending
+/// the retained PHP 403 body.
+pub struct VerifyCsrfToken;
+
+impl Middleware for VerifyCsrfToken {
+    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        if matches!(
+            request.method(),
+            &Method::GET | &Method::HEAD | &Method::OPTIONS
+        ) {
+            return Ok(next.run(request).await);
+        }
+
+        let expected = match request.session() {
+            Ok(session) => csrf_token(session),
+            Err(_) => String::new(),
+        };
+        let provided = request.header("x-csrf-token").unwrap_or_default();
+        if !constant_time_eq(expected.as_bytes(), provided.as_bytes()) {
+            return Ok(Response::new(crate::menu::api_response(
+                StatusCode::FORBIDDEN,
+                serde_json::json!({ "error": "Token CSRF tidak valid." }),
+            )));
+        }
+
+        Ok(next.run(request).await)
+    }
+}
+
+/// Compare two byte strings without an early exit on the first difference.
+pub fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut difference = 0u8;
+    for (a, b) in left.iter().zip(right) {
+        difference |= a ^ b;
+    }
+    difference == 0
+}
 
 /// Return the session's CSRF token, creating one on first use.
 pub fn csrf_token(session: &Session) -> String {

@@ -254,6 +254,14 @@ class MenuSmoke(unittest.TestCase):
         cls.expected_items = sorted(source, key=lambda item: (categories.index(item["category"]), item["id"]))
         cls.server, cls.base = start_server(cls.binary, cls.env)
 
+        status, headers, body = http_get(cls.base + "/api/session.php")
+        assert status == 200, "session endpoint must answer before checkout tests"
+        cookie_header = headers.get("Set-Cookie")
+        assert cookie_header, "session endpoint must set a cookie"
+        cls.csrf_cookie = cookie_header.split(";", 1)[0]
+        cls.csrf_token = json_payload(body, "session body must be valid JSON")["csrf_token"]
+        cls.csrf_headers = {"cookie": cls.csrf_cookie, "x-csrf-token": cls.csrf_token}
+
     @classmethod
     def tearDownClass(cls):
         if hasattr(cls, "server"):
@@ -374,7 +382,7 @@ class MenuSmoke(unittest.TestCase):
 
         key = "smoke-" + secrets.token_hex(8)
         payload = self.checkout_payload(key)
-        status, headers, body = json_request(self.base + "/api/orders.php", payload)
+        status, headers, body = json_request(self.base + "/api/orders.php", payload, headers=self.csrf_headers)
         assert status == 201, "checkout must create the order with HTTP 201"
         assert_api_headers(headers)
         order = json_payload(body, "checkout body must be valid JSON")["order"]
@@ -391,12 +399,12 @@ class MenuSmoke(unittest.TestCase):
             {"id": "teh-leci", "name": names["teh-leci"], "price": prices["teh-leci"], "quantity": 1},
         ], "order items must be immutable server-side snapshots"
 
-        replay_status, _, replay_body = json_request(self.base + "/api/orders.php", payload)
+        replay_status, _, replay_body = json_request(self.base + "/api/orders.php", payload, headers=self.csrf_headers)
         assert replay_status == 200, "an identical retry must replay the order with HTTP 200"
         assert json_payload(replay_body, "replay body must be valid JSON")["order"]["id"] == order["id"]
 
         conflict = self.checkout_payload(key, items=[{"id": "kopi-susu", "quantity": 3}, {"id": "teh-leci", "quantity": 1}])
-        conflict_status, _, conflict_body = json_request(self.base + "/api/orders.php", conflict)
+        conflict_status, _, conflict_body = json_request(self.base + "/api/orders.php", conflict, headers=self.csrf_headers)
         assert conflict_status == 409, "reusing a key for a different payload must return HTTP 409"
         assert json_payload(conflict_body, "conflict body must be valid JSON") == {
             "error": "Kunci sudah digunakan untuk pesanan berbeda."
@@ -454,12 +462,12 @@ class MenuSmoke(unittest.TestCase):
         ]
         for payload, message in cases:
             with self.subTest(message=message):
-                status, headers, body = json_request(self.base + "/api/orders.php", payload)
+                status, headers, body = json_request(self.base + "/api/orders.php", payload, headers=self.csrf_headers)
                 assert status == 422, f"invalid checkout must return HTTP 422: {message}"
                 assert_api_headers(headers)
                 assert json_payload(body, "validation body must be valid JSON") == {"error": message}
 
-        status, _, body = http_request(self.base + "/api/orders.php", method="POST")
+        status, _, body = http_request(self.base + "/api/orders.php", method="POST", headers=self.csrf_headers)
         assert status == 415, "a non-JSON content type must return HTTP 415"
         assert json_payload(body, "415 body must be valid JSON") == {"error": "Gunakan application/json."}
 
@@ -468,7 +476,7 @@ class MenuSmoke(unittest.TestCase):
             self.base + "/api/orders.php",
             data=oversize,
             method="POST",
-            headers={"content-type": "application/json"},
+            headers={"content-type": "application/json", **self.csrf_headers},
         )
         try:
             try:
@@ -502,6 +510,7 @@ class MenuSmoke(unittest.TestCase):
                 status, _, body = json_request(
                     self.base + "/api/orders.php",
                     self.checkout_payload("smoke-" + secrets.token_hex(8), items=[{"id": "teh-leci", "quantity": 1}]),
+                    headers=self.csrf_headers,
                 )
                 assert status == 422, "an unavailable item must be rejected with HTTP 422"
                 assert json_payload(body, "unavailable body must be valid JSON") == {"error": "Menu tidak tersedia."}
@@ -515,7 +524,7 @@ class MenuSmoke(unittest.TestCase):
         rollback_env["ASTERIA_TEST_FAIL_ORDER_WRITE"] = "1"
         server, base = start_server(self.binary, rollback_env)
         try:
-            status, _, body = json_request(base + "/api/orders.php", self.checkout_payload(key))
+            status, _, body = json_request(base + "/api/orders.php", self.checkout_payload(key), headers=self.csrf_headers)
             assert status == 503, "an injected database failure must fail closed with HTTP 503"
             assert json_payload(body, "failure body must be valid JSON") == {
                 "error": "Layanan sementara tidak tersedia. Silakan coba lagi."
@@ -533,7 +542,7 @@ class MenuSmoke(unittest.TestCase):
         payload = self.checkout_payload(key)
 
         def submit(body):
-            status, _, raw = json_request(self.base + "/api/orders.php", body)
+            status, _, raw = json_request(self.base + "/api/orders.php", body, headers=self.csrf_headers)
             return status, raw
 
         with ThreadPoolExecutor(max_workers=6) as pool:
@@ -555,7 +564,7 @@ class MenuSmoke(unittest.TestCase):
         second = self.checkout_payload(conflict_key, items=[{"id": "kopi-susu", "quantity": 2}])
 
         def submit_conflict(body):
-            status, _, raw = json_request(self.base + "/api/orders.php", body)
+            status, _, raw = json_request(self.base + "/api/orders.php", body, headers=self.csrf_headers)
             if status in (200, 201):
                 return status, json_payload(raw, "conflict body must be valid JSON")["order"]["items"][0]["quantity"]
             return status, None
@@ -597,6 +606,23 @@ class MenuSmoke(unittest.TestCase):
         assert json_payload(body, "session replay body must be valid JSON")["csrf_token"] == token, (
             "the same session must keep its CSRF token"
         )
+
+
+    def test_11_state_changing_requests_without_the_csrf_token_are_refused(self):
+        payload = self.checkout_payload("smoke-" + secrets.token_hex(8))
+        with MysqlClient(self.env) as mysql:
+            orders_before = int(mysql.query("SELECT COUNT(*) FROM orders"))
+
+        for headers in ({}, {"cookie": self.csrf_cookie}, {"x-csrf-token": self.csrf_token}, {"cookie": self.csrf_cookie, "x-csrf-token": "0" * 64}):
+            status, response_headers, body = json_request(
+                self.base + "/api/orders.php", payload, headers=headers
+            )
+            assert status == 403, f"a request without the session token must be refused, saw {status}"
+            assert json_payload(body, "refusal body must be valid JSON") == {"error": "Token CSRF tidak valid."}
+            assert_api_headers(response_headers)
+
+        with MysqlClient(self.env) as mysql:
+            assert int(mysql.query("SELECT COUNT(*) FROM orders")) == orders_before, "refused requests must not write"
 
 
 if __name__ == "__main__":

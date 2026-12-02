@@ -23,7 +23,7 @@ scripts/rust-check.sh check
 
 This runs, in order, `cargo fmt --check`, `cargo test --locked`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo build --locked` in the pinned container. Rustup downloads its exact 1.99.1 toolchain with the required components into `.local/rust-rustup`; Cargo data goes in `.local/rust-cargo`; the executable is written to `.local/rust-target/debug/asteria-cafe-rust`.
 
-The checkout validator, canonical fingerprint and tax rounding have 10 Rust unit tests. `cargo test --locked` runs them together with the stable regression gate; it is still not evidence of database or HTTP behavior, and no Rust unit tests cover the HTTP path. The process-level smoke below is the actual MySQL/HTTP check.
+The checkout validator, canonical fingerprint and tax rounding have 12 Rust unit tests. `cargo test --locked` runs them together with the stable regression gate; it is still not evidence of database or HTTP behavior, and no Rust unit tests cover the HTTP path. The process-level smoke below is the actual MySQL/HTTP check.
 
 ## Actual MySQL and HTTP smoke
 
@@ -43,7 +43,7 @@ The database helper creates a project-specific local schema at `127.0.0.1:13370`
 
 `GET /api/orders.php?id=<32 hex>` requires `X-Receipt-Token: <64 hex>` and returns the private order view. Wrong or missing tokens and unknown order ids are refused with 403; the retained PHP checks the token before the id shape, so a malformed id returns 404 only when a valid token is supplied and 403 otherwise. Guest listing without an id returns 401, and unsupported methods return the JSON 405 contract with `Allow: GET, POST`. Admin listing and status transitions belong to the next milestone.
 
-Checkout bodies are limited to 64 KiB and just-over-limit bodies receive the JSON 413 contract; bodies beyond the framework's 2 MiB transport cap are refused by the transport layer before the handler runs. CORS is disabled, so the API answers same-origin requests only, like the retained PHP application. The Rust schema stores a canonical-JSON request fingerprint rather than the PHP `request_hash`, so orders created by the PHP runtime are not replayable by the Rust runtime; the two schemas are separate.
+Checkout bodies are limited to 64 KiB and just-over-limit bodies receive the JSON 413 contract; bodies beyond the framework's 2 MiB transport cap are refused by the transport layer before the handler runs. CORS is disabled, so the API answers same-origin requests only, like the retained PHP application. The Rust schema stores a canonical-JSON request fingerprint rather than the PHP `request_hash`, so orders created by the PHP runtime are not replayable by the Rust runtime; never point the Rust runtime at the PHP schema. The orders migration uses `IF NOT EXISTS` so a partially applied migration is rerunnable, which also means an incompatible pre-existing table is not detected at migration time; checkout fails closed instead.
 
 The local database volume is persistent across `scripts/rust-db.sh down` and `up`; do not remove it to reset a test. This foundation smoke is for the disposable project-local database, never production.
 

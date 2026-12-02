@@ -481,6 +481,17 @@ class MenuSmoke(unittest.TestCase):
         assert status == 413, "a body just over the 64 KiB contract must return HTTP 413"
         assert json_payload(body, "oversize body must be valid JSON") == {"error": "Permintaan terlalu besar."}
 
+        for method, path in (("OPTIONS", "/api/orders.php"), ("GET", "/api/menu.php")):
+            with self.subTest(cors=f"{method} {path}"):
+                status, headers, _ = http_request(
+                    self.base + path,
+                    method=method,
+                    headers={"origin": "https://evil.example", "access-control-request-method": "POST"},
+                )
+                assert headers.get("Access-Control-Allow-Origin") is None, (
+                    f"{method} {path} must not grant cross-origin access"
+                )
+
     def test_07_unavailable_menu_is_rejected_without_writing(self):
         with MysqlClient(self.env) as mysql:
             original = mysql.query("SELECT available FROM menu WHERE id = 'teh-leci'")

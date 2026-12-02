@@ -1,3 +1,4 @@
+#[cfg(debug_assertions)]
 use std::ffi::OsStr;
 
 use axum::body::Body;

@@ -15,11 +15,15 @@ usage() {
   printf '  env     Print the private Rust connection env-file path only\n'
 }
 
-make_credentials() {
+require_private_dir() {
   if [[ -L "$LOCAL_DIR" ]]; then
     printf 'Refusing to use a symlinked private directory.\n' >&2
     exit 1
   fi
+}
+
+make_credentials() {
+  require_private_dir
   mkdir -p "$LOCAL_DIR"
   if [[ -L "$LOCAL_DIR" || ! -d "$LOCAL_DIR" ]]; then
     printf 'Refusing to use an unsafe private directory.\n' >&2
@@ -131,11 +135,13 @@ case "${1:-}" in
     printf 'Private application environment: %s\n' "$RUST_ENV"
     ;;
   down)
+    require_private_dir
     [[ -f "$MYSQL_ENV" ]] || { printf 'No local Rust database credentials; nothing to stop.\n'; exit 0; }
     "${COMPOSE[@]}" down >/dev/null
     printf 'Rust database services stopped; named database volume retained.\n'
     ;;
   status)
+    require_private_dir
     if [[ ! -f "$MYSQL_ENV" ]]; then
       printf 'Rust database stack has not been initialized.\n'
       exit 0
@@ -143,6 +149,7 @@ case "${1:-}" in
     "${COMPOSE[@]}" ps --format table
     ;;
   env)
+    require_private_dir
     [[ -f "$RUST_ENV" ]] || { printf 'Run scripts/rust-db.sh up first.\n' >&2; exit 1; }
     printf '%s\n' "$RUST_ENV"
     ;;

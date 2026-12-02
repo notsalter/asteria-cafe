@@ -499,6 +499,47 @@ test('project-database exception rejects a mismatched or unsafe credential pair'
   }
 });
 
+test('project-database exception mirrors the consumer parser', async (t) => {
+  const variants = [
+    ['indented duplicate DATABASE_URL', (url) => `APP_ENV=test\nDATABASE_URL=${url}\n DATABASE_URL=mysql://root:foreign@127.0.0.1:13370/asteria_rust\n`],
+    ['space-padded duplicate key', (url) => `APP_ENV=test\nDATABASE_URL=${url}\nDATABASE_URL =mysql://root:foreign@127.0.0.1:13370/asteria_rust\n`],
+    ['tab-prefixed duplicate key', (url) => `APP_ENV=test\nDATABASE_URL=${url}\n\tDATABASE_URL=mysql://root:foreign@127.0.0.1:13370/asteria_rust\n`],
+    ['unknown key', (url) => `APP_ENV=test\nDATABASE_URL=${url}\nMYSQL_PWD=foreign\n`],
+    ['non-test APP_ENV', (url) => `APP_ENV=production\nDATABASE_URL=${url}\n`],
+  ];
+
+  for (const [label, build] of variants) {
+    await t.test(label, async () => {
+      await withWrapperFixture(async ({ fixture, helper, bin, dockerLog, hostPython, libraryTree }) => {
+        const state = path.join(fixture, '.local');
+        const binary = path.join(state, 'rust-target/debug/asteria-cafe-rust');
+        const envFile = path.join(state, 'rust.env');
+        const password = crypto.randomBytes(32).toString('hex');
+        const url = `mysql://asteria_rust_app:${password}@127.0.0.1:13370/asteria_rust`;
+        await mkdir(path.dirname(binary), { recursive: true });
+        await writeFile(binary, 'test binary placeholder', { mode: 0o700 });
+        await writeFile(path.join(state, 'mysql.env'), [
+          'MYSQL_DATABASE=asteria_rust',
+          'MYSQL_USER=asteria_rust_app',
+          `MYSQL_PASSWORD=${password}`,
+          `MYSQL_ROOT_PASSWORD=${crypto.randomBytes(32).toString('hex')}`,
+          '',
+        ].join('\n'), { mode: 0o600 });
+        await writeFile(envFile, build(url), { mode: 0o600 });
+
+        const result = spawnHelper(helper, ['smoke', envFile], {
+          bin: bin.toString(),
+          DOCKER_CALL_LOG: dockerLog,
+          HOST_PYTHON3: hostPython,
+          MYSQL_FIXTURE_LIB64: libraryTree,
+        });
+        assert.notEqual(result.status, 0, `${label} must fail closed`);
+        await assert.rejects(lstat(dockerLog), { code: 'ENOENT' });
+      });
+    });
+  }
+});
+
 test('CI registers credential cleanup before writing any private env file', async () => {
   const workflow = await readRepoFile('.github/workflows/rust.yml');
   const trapPosition = workflow.indexOf('trap cleanup EXIT');

@@ -235,14 +235,15 @@ SH
   MYSQL_CLIENT_ID=''
   local allow_project_db=()
   if [[ "$env_file" == "$LOCAL_DIR/rust.env" ]]; then
-    # Grant the project-database exception only when this env file matches the
-    # helper-generated credential pair in the same private directory. The
-    # database helper stores a random 64-character password in each file and
-    # Compose creates the container from that same pair, so a hand-edited URL
-    # cannot redirect the smoke run at another database on this endpoint.
+    # Grant the project-database exception only when the staged copy the
+    # container reads parses to the same canonical values as the
+    # helper-generated credential pair. The parser below mirrors
+    # menu_smoke.load_test_env: it strips each line and key, so an indented or
+    # duplicate key cannot hide a second DATABASE_URL from this check. Unknown
+    # and duplicate keys are rejected outright.
     [[ -d "$LOCAL_DIR" && ! -L "$LOCAL_DIR" ]] || fail 'The local project DB exception requires a real private directory.'
     [[ -f "$LOCAL_DIR/mysql.env" && ! -L "$LOCAL_DIR/mysql.env" ]] || fail 'The local project DB exception requires the helper-generated MySQL credentials.'
-    python3 - "$LOCAL_DIR/mysql.env" "$env_file" <<'PY' || fail 'The local project DB exception requires the helper-generated credential pair.'
+    python3 - "$LOCAL_DIR/mysql.env" "$SMOKE_STAGE/.local/rust.env" <<'PY' || fail 'The local project DB exception requires the helper-generated credential pair.'
 import os
 import re
 import stat
@@ -252,23 +253,29 @@ from urllib.parse import unquote, urlsplit
 mysql_path, rust_path = sys.argv[1], sys.argv[2]
 
 
-def read_private(path):
+def read_private(path, allowed):
     status = os.lstat(path)
     if not stat.S_ISREG(status.st_mode) or status.st_mode & 0o077:
         raise SystemExit(1)
     values = {}
-    for line in open(path, encoding="utf-8").read().splitlines():
+    for raw in open(path, encoding="utf-8").read().splitlines():
+        line = raw.strip()
         if not line or line.startswith("#"):
             continue
         if "=" not in line:
             raise SystemExit(1)
         key, value = line.split("=", 1)
-        values[key] = value
+        key = key.strip()
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            raise SystemExit(1)
+        if key in values or key not in allowed:
+            raise SystemExit(1)
+        values[key] = value.strip().strip("\"'")
     return values
 
 
-mysql = read_private(mysql_path)
-rust = read_private(rust_path)
+mysql = read_private(mysql_path, {"MYSQL_DATABASE", "MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD"})
+rust = read_private(rust_path, {"APP_ENV", "DATABASE_URL"})
 if mysql.get("MYSQL_DATABASE") != "asteria_rust" or mysql.get("MYSQL_USER") != "asteria_rust_app":
     raise SystemExit(1)
 app_password = mysql.get("MYSQL_PASSWORD", "")
@@ -276,6 +283,8 @@ root_password = mysql.get("MYSQL_ROOT_PASSWORD", "")
 if not re.fullmatch(r"[0-9a-f]{64}", app_password) or not re.fullmatch(r"[0-9a-f]{64}", root_password):
     raise SystemExit(1)
 if app_password == root_password:
+    raise SystemExit(1)
+if rust.get("APP_ENV", "test") != "test":
     raise SystemExit(1)
 url = rust.get("DATABASE_URL", "")
 expected = f"mysql://asteria_rust_app:{app_password}@127.0.0.1:13370/asteria_rust"

@@ -85,16 +85,17 @@ function invokeHelper(helper, args, dockerPath) {
 test('helper refuses to follow a symlinked private directory', async () => {
   const outside = await mkdtemp(path.join(os.tmpdir(), 'asteria-rust-outside-'));
   try {
+    await writeFile(path.join(outside, 'mysql.env'), 'MYSQL_DATABASE=asteria_rust\n', { mode: 0o600 });
     await withIsolatedHelper(async ({ tempRoot, helper, dockerPath }) => {
       await symlink(outside, path.join(tempRoot, '.local'));
 
-      const result = invokeHelper(helper, ['up'], dockerPath);
-
-      assert.equal(result.status, 1, 'a symlinked private directory must be refused');
-      assert.match(result.stderr, /symlink/i);
-      assert.equal(existsSync(path.join(outside, 'mysql.env')), false);
+      for (const command of ['up', 'down', 'status', 'env']) {
+        const result = invokeHelper(helper, [command], dockerPath);
+        assert.equal(result.status, 1, `${command} must refuse a symlinked private directory`);
+        assert.match(result.stderr, /symlink/i, command);
+        assert.equal(existsSync(path.join(tempRoot, 'docker-calls')), false, command);
+      }
       assert.equal(existsSync(path.join(outside, 'rust.env')), false);
-      assert.equal(existsSync(path.join(tempRoot, 'docker-calls')), false);
     });
   } finally {
     await rm(outside, { recursive: true, force: true });

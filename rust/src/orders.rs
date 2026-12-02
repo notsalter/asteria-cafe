@@ -540,9 +540,10 @@ fn query_id(request: &Request) -> IdParameter {
             .into_owned();
         if key == "id" {
             found = IdParameter::Value(value);
-        } else if key.starts_with("id[") && key.ends_with(']') {
-            // Only a closed bracket builds an array in PHP; `?id[=x` and
-            // `?id[x=y` become unrelated `id_`/`id_x` keys instead.
+        } else if key.starts_with("id[") && key[3..].contains(']') {
+            // PHP parses any `id[...` key that contains a closing bracket as an
+            // array, even with trailing bytes (`?id[]x=1`); a key with no
+            // closing bracket (`?id[=1`, `?id[x=1`) becomes `id_`/`id_x`.
             found = IdParameter::Array;
         }
     }

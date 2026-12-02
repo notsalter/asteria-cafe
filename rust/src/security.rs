@@ -49,7 +49,10 @@ fn mismatch() -> Response {
 pub const SESSION_COOKIE: &str = "asteria_session";
 
 /// Reissues a fresh session id when the request carries a cookie whose session
-/// no longer exists, the way PHP's `session.use_strict_mode` refuses ids the
+/// no longer exists. The payload test is a proxy for store existence: the app
+/// stores only `csrf_token`, `admin_id`, `last_seen` and the framework's
+/// `_token`/`_previous.url`, and `last_seen` always accompanies `admin_id`.
+/// Adding a session key outside that set would cause benign id churn here., the way PHP's `session.use_strict_mode` refuses ids the
 /// server did not issue. An expired row is deleted by the store, so this is the
 /// path that actually rotates an idle session.
 pub struct StrictSession;

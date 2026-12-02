@@ -901,6 +901,14 @@ class MenuSmoke(unittest.TestCase):
         )
         assert status == 200, "admin login must succeed"
         admin_cookie = headers.get("Set-Cookie").split(";", 1)[0]
+        # An admin's trailing-junk bracket key is an array id too: 404, not a list.
+        for query in ("?id[]x=1", "?id[x]y=1"):
+            status, _, body = http_request(
+                self.base + "/api/orders.php" + query, headers={"cookie": admin_cookie}
+            )
+            assert status == 404, f"an admin array id must be 404 for {query}, saw {status}"
+            assert json_payload(body, "admin array body must be JSON") == {"error": "Pesanan tidak ditemukan."}
+
         with MysqlClient(self.env) as mysql:
             mysql.query("UPDATE sessions SET last_activity = last_activity - INTERVAL 1 HOUR")
         status, headers, body = http_request(
@@ -918,6 +926,17 @@ class MenuSmoke(unittest.TestCase):
             with self.subTest(query=query):
                 status, _, _ = http_request(self.base + "/api/orders.php" + query)
                 assert status == 401, f"a guest must get the admin 401 for {query}, saw {status}"
+
+        # Trailing bytes after a closed bracket still build an array in PHP.
+        for query in ("?id[]x=1", "?id[x]y=1", "?id%5B%5Dx=1"):
+            with self.subTest(query=query, role="guest"):
+                status, _, _ = http_request(self.base + "/api/orders.php" + query)
+                assert status == 403, f"a guest without a token must be refused for {query}, saw {status}"
+            with self.subTest(query=query, role="token"):
+                status, _, _ = http_request(
+                    self.base + "/api/orders.php" + query, headers={"x-receipt-token": "0" * 64}
+                )
+                assert status == 404, f"a shape-valid token with an array id must be 404 for {query}"
 
         # A shape-valid token with an array id is a non-string id: 404 in PHP.
         status, _, body = http_request(

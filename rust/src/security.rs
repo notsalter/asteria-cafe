@@ -25,18 +25,24 @@ impl Middleware for VerifyCsrfToken {
 
         let expected = match request.session() {
             Ok(session) => csrf_token(session),
-            Err(_) => String::new(),
+            // Without a started session there is nothing to compare against;
+            // refuse rather than fall through on two empty strings.
+            Err(_) => return Ok(mismatch()),
         };
         let provided = request.header("x-csrf-token").unwrap_or_default();
-        if !constant_time_eq(expected.as_bytes(), provided.as_bytes()) {
-            return Ok(Response::new(crate::menu::api_response(
-                StatusCode::FORBIDDEN,
-                serde_json::json!({ "error": "Token CSRF tidak valid." }),
-            )));
+        if expected.is_empty() || !constant_time_eq(expected.as_bytes(), provided.as_bytes()) {
+            return Ok(mismatch());
         }
 
         Ok(next.run(request).await)
     }
+}
+
+fn mismatch() -> Response {
+    Response::new(crate::menu::api_response(
+        StatusCode::FORBIDDEN,
+        serde_json::json!({ "error": "Token CSRF tidak valid." }),
+    ))
 }
 
 /// Compare two byte strings without an early exit on the first difference.

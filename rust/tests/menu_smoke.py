@@ -875,5 +875,60 @@ class MenuSmoke(unittest.TestCase):
             mysql.query("DELETE FROM admins WHERE username = 'smoke-admin'")
 
 
+    def test_15_unknown_cookie_rotation_and_query_edge_cases(self):
+        # An id the server never issued is replaced, like PHP strict mode.
+        planted = "a" * 32
+        status, headers, _ = http_request(
+            self.base + "/api/session.php", headers={"cookie": f"asteria_session={planted}"}
+        )
+        assert status == 200, "session endpoint must answer"
+        issued = headers.get("Set-Cookie")
+        assert issued and issued.split(";", 1)[0] != f"asteria_session={planted}", (
+            "an unknown session id must be rotated"
+        )
+
+        # A store-expired row is gone, so the cookie is unknown and rotates too.
+        admin_hash = "$2y$" + "12$GROiMHcD8e2vl9WmyClvzOVvDvW.77/aaKCqxGRguk0vxIM7QXeUq"
+        with MysqlClient(self.env) as mysql:
+            mysql.query("DELETE FROM admins WHERE username = 'smoke-admin'")
+            mysql.query(f"INSERT INTO admins (username, password_hash) VALUES ('smoke-admin', '{admin_hash}')")
+            mysql.query("DELETE FROM login_attempts")
+        credentials = self.session_credentials()[0]
+        status, headers, _ = json_request(
+            self.base + "/api/auth.php",
+            {"username": "smoke-admin", "password": "smoke-admin-password"},
+            headers=credentials,
+        )
+        assert status == 200, "admin login must succeed"
+        admin_cookie = headers.get("Set-Cookie").split(";", 1)[0]
+        with MysqlClient(self.env) as mysql:
+            mysql.query("UPDATE sessions SET last_activity = last_activity - INTERVAL 1 HOUR")
+        status, headers, body = http_request(
+            self.base + "/api/session.php", headers={"cookie": admin_cookie}
+        )
+        state = json_payload(body, "session body must be JSON")
+        assert state["authenticated"] is False, "an aged-out session must not authenticate"
+        rotated_cookie = headers.get("Set-Cookie").split(";", 1)[0]
+        assert rotated_cookie != admin_cookie, (
+            f"an aged-out session must rotate its id: old={admin_cookie} new={rotated_cookie} state={state}"
+        )
+
+        # Malformed bracket keys are not the id parameter in PHP.
+        for query in ("?id[=1", "?id[x=1", "?%69d%5B=1"):
+            with self.subTest(query=query):
+                status, _, _ = http_request(self.base + "/api/orders.php" + query)
+                assert status == 401, f"a guest must get the admin 401 for {query}, saw {status}"
+
+        # A shape-valid token with an array id is a non-string id: 404 in PHP.
+        status, _, body = http_request(
+            self.base + "/api/orders.php?id[]=1", headers={"x-receipt-token": "0" * 64}
+        )
+        assert status == 404, "a valid-shape token with an array id must be 404"
+        assert json_payload(body, "array id body must be JSON") == {"error": "Pesanan tidak ditemukan."}
+
+        with MysqlClient(self.env) as mysql:
+            mysql.query("DELETE FROM admins WHERE username = 'smoke-admin'")
+
+
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]], verbosity=2)

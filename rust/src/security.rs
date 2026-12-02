@@ -45,6 +45,30 @@ fn mismatch() -> Response {
     ))
 }
 
+/// The session cookie name, matching the retained PHP app.
+pub const SESSION_COOKIE: &str = "asteria_session";
+
+/// Reissues a fresh session id when the request carries a cookie whose session
+/// no longer exists, the way PHP's `session.use_strict_mode` refuses ids the
+/// server did not issue. An expired row is deleted by the store, so this is the
+/// path that actually rotates an idle session.
+pub struct StrictSession;
+
+impl Middleware for StrictSession {
+    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        if request.cookie(SESSION_COOKIE).is_some()
+            && let Ok(session) = request.session()
+            && !session.exists("csrf_token")
+            && !session.exists("admin_id")
+        {
+            // The incoming id had no stored payload: it expired or was planted.
+            // Application sessions always carry our CSRF token or an admin id.
+            let _ = session.regenerate();
+        }
+        Ok(next.run(request).await)
+    }
+}
+
 /// Compare two byte strings without an early exit on the first difference.
 pub fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {

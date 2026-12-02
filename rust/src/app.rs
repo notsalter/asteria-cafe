@@ -20,7 +20,7 @@ pub fn configure() -> ApplicationBuilder {
             // `asteria_session` cookie, thirty idle minutes, and a session
             // cookie that disappears when the browser closes.
             config.session.driver = laravel::config::session::Driver::Database;
-            config.session.cookie = "asteria_session".to_owned();
+            config.session.cookie = crate::security::SESSION_COOKIE.to_owned();
             config.session.lifetime = Duration::from_secs(1_800).into();
             config.session.expire_on_close = true;
             config.session.http_only = true;

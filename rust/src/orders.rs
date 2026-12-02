@@ -540,8 +540,9 @@ fn query_id(request: &Request) -> IdParameter {
             .into_owned();
         if key == "id" {
             found = IdParameter::Value(value);
-        } else if key.starts_with("id[") {
-            // `?id[]=x` builds an array in PHP, which is never a valid id.
+        } else if key.starts_with("id[") && key.ends_with(']') {
+            // Only a closed bracket builds an array in PHP; `?id[=x` and
+            // `?id[x=y` become unrelated `id_`/`id_x` keys instead.
             found = IdParameter::Array;
         }
     }
@@ -565,7 +566,11 @@ pub async fn show(request: Request) -> (StatusCode, HeaderMap, Json<Value>) {
         IdParameter::Value(id) => id,
         IdParameter::Array => {
             if !admin {
-                return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
+                // The token shape is checked before the id type, as in PHP.
+                match request.header("x-receipt-token") {
+                    Some(token) if valid_hex(token, 64) => {}
+                    _ => return error(StatusCode::FORBIDDEN, RECEIPT_DENIED),
+                }
             }
             return error(StatusCode::NOT_FOUND, ORDER_NOT_FOUND);
         }

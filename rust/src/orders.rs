@@ -5,6 +5,7 @@ use axum::body::Body;
 use http_body_util::{BodyExt, Limited};
 use laravel::db::{self, AnyTransaction, FromRow};
 use laravel::http::{HeaderMap, Json, Request, StatusCode};
+use laravel::prelude::Session;
 use serde_json::{Value, json};
 
 use crate::checkout::{
@@ -67,6 +68,143 @@ fn injected_failure_requested() -> bool {
     }
 }
 
+const STATUS_INVALID: &str = "Status tidak valid.";
+const ID_INVALID: &str = "ID pesanan tidak valid.";
+const TRANSITION_DENIED: &str = "Perubahan status tidak diizinkan.";
+
+pub async fn patch(
+    session: Session,
+    headers: HeaderMap,
+    body: Body,
+) -> (StatusCode, HeaderMap, Json<Value>) {
+    if !crate::auth::authenticated(&session) {
+        return error(StatusCode::UNAUTHORIZED, "Silakan masuk sebagai admin.");
+    }
+    let content_type = headers
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| {
+            value
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase()
+        })
+        .unwrap_or_default();
+    if content_type != "application/json" {
+        return error(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "Gunakan application/json.",
+        );
+    }
+    let body = match Limited::new(body, BODY_LIMIT).collect().await {
+        Ok(collected) => collected.to_bytes(),
+        Err(_) => return error(StatusCode::PAYLOAD_TOO_LARGE, "Permintaan terlalu besar."),
+    };
+    let input = match json_body(&body) {
+        Ok(value) => value,
+        Err((status, message)) => return error(status, message),
+    };
+    let order_id = match input
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| valid_hex(id, 32))
+    {
+        Some(id) => id.to_owned(),
+        None => return error(StatusCode::UNPROCESSABLE_ENTITY, ID_INVALID),
+    };
+    let next_status = match input.get("status").and_then(Value::as_str) {
+        Some(status) => status.to_owned(),
+        None => return error(StatusCode::UNPROCESSABLE_ENTITY, STATUS_INVALID),
+    };
+
+    match db::transaction(async |tx| transition(tx, &order_id, &next_status).await).await {
+        Ok(Transition::Updated(order)) => api_response(StatusCode::OK, json!({ "order": order })),
+        Ok(Transition::NotFound) => error(StatusCode::NOT_FOUND, ORDER_NOT_FOUND),
+        Ok(Transition::Denied) => error(StatusCode::CONFLICT, TRANSITION_DENIED),
+        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, SERVICE_UNAVAILABLE),
+    }
+}
+
+enum Transition {
+    Updated(Value),
+    NotFound,
+    Denied,
+}
+
+fn allowed_transition(current: &str, next: &str) -> bool {
+    match current {
+        "received" => matches!(next, "preparing" | "cancelled"),
+        "preparing" => matches!(next, "ready" | "cancelled"),
+        "ready" => matches!(next, "completed" | "cancelled"),
+        _ => false,
+    }
+}
+
+async fn transition(
+    tx: &mut AnyTransaction<'_>,
+    order_id: &str,
+    next_status: &str,
+) -> laravel::Result<Transition> {
+    let mut rows: Vec<OrderRow> = db::query!(
+        tx,
+        "SELECT id, customer_name, order_type, table_number, subtotal, tax, total, status,
+                DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at, receipt_token,
+                request_fingerprint
+         FROM orders WHERE id = {order_id} FOR UPDATE"
+    )
+    .select_as::<OrderRow>()
+    .await?;
+    let Some(mut row) = rows.pop() else {
+        return Ok(Transition::NotFound);
+    };
+    if !allowed_transition(&row.status, next_status) {
+        return Ok(Transition::Denied);
+    }
+    db::query!(
+        tx,
+        "UPDATE orders SET status = {next_status} WHERE id = {order_id}"
+    )
+    .statement()
+    .await?;
+    row.status = next_status.to_owned();
+    let items = load_items(tx, &row.id).await?;
+    Ok(Transition::Updated(order_json(&row, &items)))
+}
+
+async fn list_orders() -> (StatusCode, HeaderMap, Json<Value>) {
+    let rows: Vec<OrderRow> = match db::query!(
+        "SELECT id, customer_name, order_type, table_number, subtotal, tax, total, status,
+                DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at, receipt_token,
+                request_fingerprint
+         FROM orders ORDER BY created_at DESC, id DESC"
+    )
+    .select_as::<OrderRow>()
+    .await
+    {
+        Ok(rows) => rows,
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, SERVICE_UNAVAILABLE),
+    };
+
+    let mut orders = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let order_id = row.id.clone();
+        let items: Vec<ItemRow> = match db::query!(
+            "SELECT menu_id AS id, name, price, quantity FROM order_items
+             WHERE order_id = {order_id} ORDER BY menu_id"
+        )
+        .select_as::<ItemRow>()
+        .await
+        {
+            Ok(items) => items,
+            Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, SERVICE_UNAVAILABLE),
+        };
+        orders.push(order_json(row, &items));
+    }
+    api_response(StatusCode::OK, json!({ "orders": orders }))
+}
+
 fn error(status: StatusCode, message: &str) -> (StatusCode, HeaderMap, Json<Value>) {
     api_response(status, json!({ "error": message }))
 }
@@ -78,7 +216,7 @@ pub async fn method_not_allowed() -> (StatusCode, HeaderMap, Json<Value>) {
     );
     headers.insert(
         "allow",
-        laravel::http::HeaderValue::from_static("GET, POST"),
+        laravel::http::HeaderValue::from_static("GET, POST, PATCH"),
     );
     (status, headers, body)
 }
@@ -379,40 +517,88 @@ fn constant_time_eq(left: &str, right: &str) -> bool {
     difference == 0
 }
 
-fn query_id(request: &Request) -> Option<String> {
-    let query = request.uri().query()?;
-    let mut found = None;
+/// What PHP's `$_GET['id']` would hold: a decoded string, an array, or nothing.
+enum IdParameter {
+    Missing,
+    Value(String),
+    Array,
+}
+
+fn query_id(request: &Request) -> IdParameter {
+    let Some(query) = request.uri().query() else {
+        return IdParameter::Missing;
+    };
+    let mut found = IdParameter::Missing;
     for pair in query.split('&') {
-        let Some((key, value)) = pair.split_once('=') else {
-            continue;
-        };
+        // A pair without `=` is a valueless parameter, as PHP parses it.
+        let (raw_key, raw_value) = pair.split_once('=').unwrap_or((pair, ""));
+        let key = percent_encoding::percent_decode_str(raw_key)
+            .decode_utf8_lossy()
+            .into_owned();
+        let value = percent_encoding::percent_decode_str(raw_value)
+            .decode_utf8_lossy()
+            .into_owned();
         if key == "id" {
-            found = Some(
-                percent_encoding::percent_decode_str(value)
-                    .decode_utf8_lossy()
-                    .into_owned(),
-            );
+            found = IdParameter::Value(value);
+        } else if key.starts_with("id[") && key[3..].contains(']') {
+            // PHP parses any `id[...` key that contains a closing bracket as an
+            // array, even with trailing bytes (`?id[]x=1`); a key with no
+            // closing bracket (`?id[=1`, `?id[x=1`) becomes `id_`/`id_x`.
+            found = IdParameter::Array;
         }
     }
     found
 }
 
 pub async fn show(request: Request) -> (StatusCode, HeaderMap, Json<Value>) {
-    let Some(id) = query_id(&request) else {
-        return error(StatusCode::UNAUTHORIZED, "Silakan masuk sebagai admin.");
+    let admin = request
+        .session()
+        .map(crate::auth::authenticated)
+        .unwrap_or(false);
+
+    let id = match query_id(&request) {
+        IdParameter::Missing => {
+            return if admin {
+                list_orders().await
+            } else {
+                error(StatusCode::UNAUTHORIZED, "Silakan masuk sebagai admin.")
+            };
+        }
+        IdParameter::Value(id) => id,
+        IdParameter::Array => {
+            if !admin {
+                // The token shape is checked before the id type, as in PHP.
+                match request.header("x-receipt-token") {
+                    Some(token) if valid_hex(token, 64) => {}
+                    _ => return error(StatusCode::FORBIDDEN, RECEIPT_DENIED),
+                }
+            }
+            return error(StatusCode::NOT_FOUND, ORDER_NOT_FOUND);
+        }
     };
-    let Some(token) = request.header("x-receipt-token") else {
-        return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
-    };
-    if !valid_hex(token, 64) {
-        return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
-    }
-    // The retained PHP checks the token before the id shape, so a malformed id
-    // without a valid token is refused as 403 rather than 404.
-    if !valid_hex(&id, 32) {
+
+    // An authenticated admin may read any order without the receipt token; the
+    // retained PHP only requires the token for guests.
+    if !admin {
+        let Some(token) = request.header("x-receipt-token") else {
+            return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
+        };
+        if !valid_hex(token, 64) {
+            return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
+        }
+        // The retained PHP checks the token before the id shape, so a malformed
+        // id without a valid token is refused as 403 rather than 404.
+        if !valid_hex(&id, 32) {
+            return error(StatusCode::NOT_FOUND, ORDER_NOT_FOUND);
+        }
+    } else if !valid_hex(&id, 32) {
         return error(StatusCode::NOT_FOUND, ORDER_NOT_FOUND);
     }
-    let token = token.to_string();
+
+    let token = request
+        .header("x-receipt-token")
+        .unwrap_or_default()
+        .to_string();
     let order_id = id.clone();
 
     let result = db::query!(
@@ -429,9 +615,13 @@ pub async fn show(request: Request) -> (StatusCode, HeaderMap, Json<Value>) {
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, SERVICE_UNAVAILABLE),
     };
     let Some(row) = rows.pop() else {
-        return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
+        return if admin {
+            error(StatusCode::NOT_FOUND, ORDER_NOT_FOUND)
+        } else {
+            error(StatusCode::FORBIDDEN, RECEIPT_DENIED)
+        };
     };
-    if !constant_time_eq(&row.receipt_token, &token) {
+    if !admin && !constant_time_eq(&row.receipt_token, &token) {
         return error(StatusCode::FORBIDDEN, RECEIPT_DENIED);
     }
 

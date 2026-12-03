@@ -33,9 +33,9 @@ Make several coherent Conventional Commits within a PR when there are genuinely 
 | --- | --- | --- |
 | Source analysis | [File-backed guest/admin workflow and real-versus-simulated map](SOURCE-ANALYSIS.md) at the recorded source revision | Static analysis recorded; no original code executed |
 | Rust foundation | Actual Laravel Rust compile, `/up` and `/api/menu.php` with MySQL migration/seed | Merged as `8db5739` after exact-head CI and two independent reviews; issue #4 closed; post-merge CI green |
-| Guest order parity | Database validation, totals, snapshots, idempotency/concurrency, rollback and private receipts | Checkout, receipts, idempotent replay/conflict, rollback and concurrency verified locally against disposable MySQL on issue #6; independent review and exact-head CI pending |
-| Admin parity | Login/session/CSRF/throttle, queue, valid transitions, persistent menu changes | Not yet verified |
-| Browser parity | Real Rust/MySQL checkout and admin actions; keyboard/mobile/error checks | Not yet verified |
+| Guest order parity | Database validation, totals, snapshots, idempotency/concurrency, rollback and private receipts | Merged as `afa0a5e` after two independent reviews and exact-head CI; issue #6 closed; post-merge CI green |
+| Admin parity | Login/session/CSRF/throttle, queue, valid transitions, persistent menu changes | Merged as `b14e1e1` after three independent reviews and exact-head CI; issue #8 closed; post-merge CI green |
+| Browser parity | Real Rust/MySQL checkout and admin actions; keyboard/mobile/error checks | Merged as `6429775` after four independent reviews and exact-head CI; issue #10 closed; guest and admin browser journeys, both 390×844 passes and a keyboard checkout verified with screenshots |
 | Reproducible delivery | Locked install, setup/migration notes, dependency review, regression tests | Not yet verified |
 | Publication | Independent review, exact-head CI, guarded merge and default-branch readback | Not yet verified |
 

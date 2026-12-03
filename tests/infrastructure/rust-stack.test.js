@@ -450,11 +450,31 @@ test('the PHP runtime is retired from the repository and CI', async () => {
     assert.doesNotMatch(text, /\bphp\b|mariadb/i, `${file} must not start PHP or MariaDB`);
   }
 
-  // Scripts must not invoke PHP, and documentation must not claim the retired
-  // sources are still present.
-  for (const file of tracked.filter(name => name.startsWith('scripts/') && name.endsWith('.sh'))) {
-    const text = await readFile(path.join(root, file), 'utf8');
-    assert.doesNotMatch(text, /(^|[\s'"=])php([\s'"]|$)|php-cgi/i, `${file} must not invoke PHP`);
+  // Any tracked file that could start PHP again: scripts, Dockerfiles,
+  // Makefiles, package.json scripts, CI providers, Procfiles, docs commands.
+  const invocationPatterns = [
+    /\bphp(?:\d+(?:\.\d+)?)?(?:-fpm)?\s+-[A-Za-z]/, // php -S / php8.3 -l / php -r
+    /\/[\w.\/-]*\/php(?:\d+(?:\.\d+)?)?\b/, // absolute interpreter path
+    /(?:^|[\s"'=])php:\s*\d/, // FROM php:8.3 or image: php:8.3
+    /\bFROM\s+php\b/i,
+    /\bphp-fpm\b/i,
+    /"[^"]*"\s*:\s*"[^"]*\bphp\s+[^"]*"/ // package.json script
+  ];
+  // These two files are historical logs and may quote retired commands; every
+  // other tracked file must be free of them.
+  const historical = new Set([
+    'docs/RUST-MIGRATION.md',
+    'docs/GOAL.md',
+    'tests/infrastructure/rust-stack.test.js' // this file names the patterns it forbids
+  ]);
+  for (const file of tracked) {
+    if (historical.has(file)) continue;
+    const bytes = await readFile(path.join(root, file));
+    if (bytes.includes(0)) continue; // binary
+    const text = bytes.toString('utf8');
+    for (const pattern of invocationPatterns) {
+      assert.doesNotMatch(text, pattern, `${file} must not start PHP`);
+    }
   }
   for (const file of tracked.filter(name => name.endsWith('.md'))) {
     const text = await readFile(path.join(root, file), 'utf8');
@@ -465,3 +485,4 @@ test('the PHP runtime is retired from the repository and CI', async () => {
     );
   }
 });
+

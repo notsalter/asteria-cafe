@@ -28,20 +28,27 @@ fail() { printf '%s\n' "$1" >&2; exit 1; }
 prepare=0
 admin_user=""
 password_file=""
-case "${1:-}" in
-  --prepare) prepare=1 ;;
-  --admin)
-    admin_user="${2:-}"
-    [[ -n "$admin_user" ]] || { usage >&2; exit 2; }
-    if [[ "${3:-}" == "--password-file" ]]; then
-      password_file="${4:-}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --prepare) prepare=1; shift ;;
+    --admin)
+      admin_user="${2:-}"
+      [[ -n "$admin_user" ]] || { usage >&2; exit 2; }
+      shift 2
+      ;;
+    --admin=*) admin_user="${1#*=}"; shift ;;
+    --password-file)
+      password_file="${2:-}"
       [[ -n "$password_file" ]] || { usage >&2; exit 2; }
-    fi
-    ;;
-  --help|-h) usage; exit 0 ;;
-  "") ;;
-  *) usage >&2; exit 2 ;;
-esac
+      shift 2
+      ;;
+    --password-file=*) password_file="${1#*=}"; shift ;;
+    --help|-h) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+[[ -z "$password_file" || -n "$admin_user" ]] || { printf '%s\n' '--password-file needs --admin <username>.' >&2; exit 2; }
+[[ "$prepare" != 1 || ( -z "$admin_user" && -z "$password_file" ) ]] || { printf '%s\n' '--prepare cannot be combined with --admin.' >&2; exit 2; }
 
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || fail "Run scripts/rust-db.sh up first (missing $ENV_FILE)."
 [[ "$(stat -c '%a' -- "$ENV_FILE")" == 600 ]] || fail 'The private environment file must be mode 0600.'

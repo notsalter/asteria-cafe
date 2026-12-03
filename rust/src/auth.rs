@@ -20,6 +20,7 @@ const SERVICE_UNAVAILABLE: &str = "Layanan sementara tidak tersedia. Silakan cob
 struct AdminRow {
     id: i64,
     password_hash: String,
+    session_epoch: i64,
 }
 
 #[derive(Debug, FromRow)]
@@ -29,7 +30,7 @@ struct EpochRow {
 
 #[derive(Debug)]
 enum Authenticated {
-    Success(i64),
+    Success { id: i64, session_epoch: i64 },
     Rejected,
     Blocked { retry_after: u64 },
 }
@@ -77,19 +78,18 @@ pub async fn login(request: Request) -> (StatusCode, HeaderMap, Json<Value>) {
         db::transaction(async |tx| authenticate(tx, &bucket, &username, &secret).await).await;
 
     match outcome {
-        Ok(Authenticated::Success(admin_id)) => {
+        Ok(Authenticated::Success {
+            id: admin_id,
+            session_epoch,
+        }) => {
             if session.regenerate().is_err() {
                 return error(StatusCode::INTERNAL_SERVER_ERROR, SERVICE_UNAVAILABLE);
             }
-            let epoch = db::query!("SELECT session_epoch FROM admins WHERE id = {admin_id}")
-                .select_as::<EpochRow>()
-                .await
-                .ok()
-                .and_then(|mut rows| rows.pop())
-                .map(|row| row.session_epoch)
-                .unwrap_or(0);
+            // The epoch is read inside the same locked transaction that
+            // verified the hash, so a reset cannot slip between the check and
+            // the value this session stores.
             session.put("admin_id", admin_id);
-            session.put("admin_epoch", epoch);
+            session.put("admin_epoch", session_epoch);
             session.put("last_seen", now_seconds());
             api_response(StatusCode::OK, json!({ "authenticated": true }))
         }
@@ -183,7 +183,7 @@ async fn authenticate(
 
     let mut rows: Vec<AdminRow> = db::query!(
         tx,
-        "SELECT id, password_hash FROM admins WHERE username = {username} FOR UPDATE"
+        "SELECT id, password_hash, session_epoch FROM admins WHERE username = {username} FOR UPDATE"
     )
     .select_as::<AdminRow>()
     .await?;
@@ -206,7 +206,10 @@ async fn authenticate(
             db::query!(tx, "DELETE FROM login_attempts WHERE bucket = {bucket}")
                 .statement()
                 .await?;
-            Ok(Authenticated::Success(admin.id))
+            Ok(Authenticated::Success {
+                id: admin.id,
+                session_epoch: admin.session_epoch,
+            })
         }
         _ => {
             let counted = next_attempts(attempts);

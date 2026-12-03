@@ -453,28 +453,37 @@ test('the PHP runtime is retired from the repository and CI', async () => {
   // Any tracked file that could start PHP again: scripts, Dockerfiles,
   // Makefiles, package.json scripts, CI providers, Procfiles, docs commands.
   const invocationPatterns = [
-    /\bphp(?:\d+(?:\.\d+)?)?(?:-fpm)?\s+-[A-Za-z]/, // php -S / php8.3 -l / php -r
+    /\bphp(?:\d+(?:\.\d+)?)?(?:-fpm|-cgi)?\s+-[A-Za-z]/, // php -S / php8.3 -l / php -r
+    /(?:^|[\s"'`;|&(])php(?:\d+(?:\.\d+)?)?\s+(?![-=])/, // php app/index (no flag)
+    /^#!.*\benv\s+php\b/m, // #!/usr/bin/env php
     /\/[\w.\/-]*\/php(?:\d+(?:\.\d+)?)?\b/, // absolute interpreter path
+    /\bphp-cgi\b|\bphpdbg\b/,
     /(?:^|[\s"'=])php:\s*\d/, // FROM php:8.3 or image: php:8.3
     /\bFROM\s+php\b/i,
     /\bphp-fpm\b/i,
     /"[^"]*"\s*:\s*"[^"]*\bphp\s+[^"]*"/ // package.json script
   ];
+  // A PHP source file without a .php extension is still source.
+  const phpOpenTag = /<\?php\b/;
   // These two files are historical logs and may quote retired commands; every
   // other tracked file must be free of them.
   const historical = new Set([
     'docs/RUST-MIGRATION.md',
     'docs/GOAL.md',
-    'tests/infrastructure/rust-stack.test.js' // this file names the patterns it forbids
+    'tests/infrastructure/rust-stack.test.js', // this file names the patterns it forbids
+    'rust/tests/menu_smoke.py' // asserts that `<?php` is never served
   ]);
+  const imageFile = /\.(png|jpe?g|gif|ico|woff2?|ttf|otf|webp|avif)$/i;
   for (const file of tracked) {
-    if (historical.has(file)) continue;
+    if (historical.has(file) || imageFile.test(file)) continue;
     const bytes = await readFile(path.join(root, file));
-    if (bytes.includes(0)) continue; // binary
-    const text = bytes.toString('utf8');
+    // A NUL byte does not stop bash or PHP from running a file, so strip NULs
+    // instead of skipping the file.
+    const text = bytes.toString('utf8').replaceAll('\0', '');
     for (const pattern of invocationPatterns) {
       assert.doesNotMatch(text, pattern, `${file} must not start PHP`);
     }
+    assert.doesNotMatch(text, phpOpenTag, `${file} must not contain PHP source`);
   }
   for (const file of tracked.filter(name => name.endsWith('.md'))) {
     const text = await readFile(path.join(root, file), 'utf8');

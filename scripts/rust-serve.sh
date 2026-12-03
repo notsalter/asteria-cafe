@@ -33,16 +33,24 @@ while [[ $# -gt 0 ]]; do
     --prepare) prepare=1; shift ;;
     --admin)
       admin_user="${2:-}"
-      [[ -n "$admin_user" ]] || { usage >&2; exit 2; }
+      [[ -n "$admin_user" && "$admin_user" != -* ]] || { usage >&2; exit 2; }
       shift 2
       ;;
-    --admin=*) admin_user="${1#*=}"; shift ;;
+    --admin=*)
+      admin_user="${1#*=}"
+      [[ -n "$admin_user" && "$admin_user" != -* ]] || { usage >&2; exit 2; }
+      shift
+      ;;
     --password-file)
       password_file="${2:-}"
-      [[ -n "$password_file" ]] || { usage >&2; exit 2; }
+      [[ -n "$password_file" && "$password_file" != -* ]] || { usage >&2; exit 2; }
       shift 2
       ;;
-    --password-file=*) password_file="${1#*=}"; shift ;;
+    --password-file=*)
+      password_file="${1#*=}"
+      [[ -n "$password_file" && "$password_file" != -* ]] || { usage >&2; exit 2; }
+      shift
+      ;;
     --help|-h) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
@@ -110,6 +118,7 @@ if [[ -n "$admin_user" ]]; then
   if [[ -n "$password_file" ]]; then
     # Scripted provisioning: mount only that file, read-only, inside /run/admin.
     [[ -f "$password_file" && ! -L "$password_file" ]] || fail 'The password file must be a regular file.'
+    password_file="$(realpath -- "$password_file")"
     [[ "$(stat -c '%a' -- "$password_file")" == 600 ]] || fail 'The password file must be mode 0600.'
     EXTRA_MOUNTS=('--mount' "type=bind,source=$password_file,target=/run/admin/password,readonly")
     APP_ENV_OVERRIDE=local run_container admin:create "$admin_user" --password-file /run/admin/password

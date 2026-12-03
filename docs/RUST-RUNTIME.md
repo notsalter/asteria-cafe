@@ -48,7 +48,7 @@ Checkout bodies are limited to 64 KiB and just-over-limit bodies receive the JSO
 
 The Rust schema stores a canonical-JSON request fingerprint rather than the PHP `request_hash`, so orders created by the PHP runtime are not replayable by the Rust runtime; never point the Rust runtime at the PHP schema. The orders migration uses `IF NOT EXISTS` so a partially applied migration is rerunnable, which also means an incompatible pre-existing table is not detected at migration time; checkout fails closed instead.
 
-Admin login is `POST /api/auth.php` with `username` and `password`; it verifies the same bcrypt hashes the PHP runtime stores, counts five failed attempts per hashed client address in a 900-second window before answering 429 with `Retry-After`, rotates the session id on success, and stores `admin_id` and `last_seen`. `DELETE /api/auth.php` invalidates the session, and `GET /api/session.php` reports `authenticated` while the session is under thirty idle minutes. The `admins` table is created by migration but never seeded by the runtime.
+Admin login is `POST /api/auth.php` with `username` and `password`; it verifies the same bcrypt hashes the PHP runtime stores, counts five failed attempts per hashed client address in a 900-second window before answering 429 with `Retry-After`, rotates the session id on success, and stores `admin_id`, its `admin_epoch` and `last_seen`. `DELETE /api/auth.php` invalidates the session, and `GET /api/session.php` reports `authenticated` while the session is under thirty idle minutes. The `admins` table is created by migration but never seeded by the runtime.
 
 ## Pages and browser parity
 

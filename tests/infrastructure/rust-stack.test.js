@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, mkdtemp, mkdir, writeFile, copyFile, chmod, rm, stat, symlink } from 'node:fs/promises';
+import { readFile, readdir, mkdtemp, mkdir, writeFile, copyFile, chmod, rm, stat, symlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
@@ -420,3 +420,107 @@ test('the serve script refuses malformed secrets without echoing them and stays 
     await rm(tempRoot, { recursive: true, force: true });
   }
 });
+
+test('the PHP runtime is retired from the repository and CI', async () => {
+  const root = path.join(import.meta.dirname, '../..');
+  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean);
+  assert.ok(tracked.length > 30, 'git ls-files must list the repository');
+
+  // Structural checks that do not depend on naming conventions: an executable
+  // tracked file or one without a known extension is where a reintroduced
+  // interpreter or source would hide.
+  const entries = execFileSync('git', ['ls-files', '-s', '-z'], { cwd: root, encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean)
+    .map(line => {
+      const [meta, ...rest] = line.split('\t');
+      const [mode] = meta.split(' ');
+      return { mode, file: rest.join('\t') };
+    });
+  const executable = entries.filter(entry => entry.mode === '100755');
+  for (const entry of executable) {
+    assert.match(
+      entry.file,
+      /^scripts\/[\w.-]+\.(sh|py|mjs)$/,
+      `${entry.file} must not be executable`
+    );
+  }
+  const extensionless = entries.filter(entry => !path.basename(entry.file).includes('.'));
+  assert.deepEqual(
+    extensionless.map(entry => entry.file),
+    ['LICENSE'],
+    'only LICENSE may lack an extension'
+  );
+
+  const phpFile = /\.(php\d*|phtml|phar|pht)$/i;
+  assert.deepEqual(tracked.filter(file => phpFile.test(file)), [], 'no tracked PHP file may remain');
+
+  for (const directory of ['public/api', 'bin', 'src', 'tests/backend', 'database']) {
+    assert.equal(existsSync(path.join(root, directory)), false, `${directory} must be gone`);
+  }
+  assert.equal(existsSync(path.join(root, 'compose.yml')), false, 'the PHP compose stack must be gone');
+
+  // Every place a PHP runtime could be started again: any compose file at any
+  // depth, every CI definition, and container build definitions.
+  const configuration = tracked.filter(file =>
+    /(^|\/)(docker-)?compose[^/]*\.ya?ml$/.test(file) ||
+    file.startsWith('.github/workflows/') ||
+    file.startsWith('.github/actions/') ||
+    /(^|\/)(\.gitlab-ci\.ya?ml|\.circleci\/[^/]+\.ya?ml|Jenkinsfile)$/.test(file)
+  );
+  assert.ok(configuration.length >= 3, 'compose files and CI definitions must be scanned');
+  for (const file of configuration) {
+    const text = await readFile(path.join(root, file), 'utf8');
+    assert.doesNotMatch(text, /\bphp\b|mariadb/i, `${file} must not start PHP or MariaDB`);
+  }
+
+  // Known ways a tracked file starts PHP again: a bare or versioned
+  // interpreter with or without a flag, an env shebang, an image base, a
+  // package script, or an embedded `<?php` tag. This is a regression gate for
+  // the forms that actually existed, not a sandbox against arbitrary code.
+  const invocationPatterns = [
+    /\bphp(?:\d+(?:\.\d+)?)?(?:-fpm|-cgi)?\s+-[A-Za-z]/, // php -S / php8.3 -l / php -r
+    /(?:^|[\s"'`;|&(])php(?:\d+(?:\.\d+)?)?\s+(?![-=])/, // php app/index (no flag)
+    /^#!.*\benv\s+php\b/m, // #!/usr/bin/env php
+    /\/[\w.\/-]*\/php(?:\d+(?:\.\d+)?)?\b/, // absolute interpreter path
+    /\bphp-cgi\b|\bphpdbg\b/,
+    /(?:^|[\s"'=])php:\s*\d/, // FROM php:8.3 or image: php:8.3
+    /\bFROM\s+php\b/i,
+    /\bphp-fpm\b/i,
+    /"[^"]*"\s*:\s*"[^"]*\bphp\s+[^"]*"/ // package.json script
+  ];
+  // A PHP source file without a .php extension is still source.
+  const phpOpenTag = /<\?php\b/;
+  // Exemptions: two historical logs that quote retired commands, the gate's own
+  // source (it names the patterns it forbids) and the smoke test that asserts
+  // `<?php` is never served. Every other tracked file must be free of them.
+  const historical = new Set([
+    'docs/RUST-MIGRATION.md',
+    'docs/GOAL.md',
+    'tests/infrastructure/rust-stack.test.js', // this file names the patterns it forbids
+    'rust/tests/menu_smoke.py' // asserts that `<?php` is never served
+  ]);
+  const imageFile = /\.(png|jpe?g|gif|ico|woff2?|ttf|otf|webp|avif)$/i;
+  for (const file of tracked) {
+    if (historical.has(file) || imageFile.test(file)) continue;
+    const bytes = await readFile(path.join(root, file));
+    // A NUL byte does not stop bash or PHP from running a file, so strip NULs
+    // instead of skipping the file.
+    const text = bytes.toString('utf8').replaceAll('\0', '');
+    for (const pattern of invocationPatterns) {
+      assert.doesNotMatch(text, pattern, `${file} must not start PHP`);
+    }
+    assert.doesNotMatch(text, phpOpenTag, `${file} must not contain PHP source`);
+  }
+  for (const file of tracked.filter(name => name.endsWith('.md'))) {
+    const text = await readFile(path.join(root, file), 'utf8');
+    assert.doesNotMatch(
+      text,
+      /PHP sources are retained|retained PHP (application|app|sources?)|PHP files? remain/i,
+      `${file} must not claim the PHP sources are retained`
+    );
+  }
+});
+

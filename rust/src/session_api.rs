@@ -30,7 +30,7 @@ pub async fn show(
 ) {
     // Expiry may flush the session, so check it before issuing the token that
     // this response returns.
-    let signed_in = authenticated(&session);
+    let signed_in = authenticated(&session).await;
     let token = csrf_token(&session);
     api_response(
         StatusCode::OK,

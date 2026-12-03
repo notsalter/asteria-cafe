@@ -1,6 +1,6 @@
 # Laravel Rust foundation runtime
 
-This is the repository's runtime. The PHP application stays in the tree as historical reference only and is not run; this guide does not configure deployment or migrate production data.
+This is the repository's runtime. The PHP application was deleted after the retirement gate; only this runtime and its data remain. This guide does not configure deployment or migrate production data.
 
 ## Requirements
 
@@ -40,15 +40,15 @@ The database helper creates a project-specific local schema at `127.0.0.1:13370`
 
 ## Guest checkout endpoints
 
-`POST /api/orders.php` accepts an `application/json` object with `customer_name`, `order_type` (`dine-in` or `takeaway`), an optional `table_number` for dine-in, an `idempotency_key` of 16–128 URL-safe characters, and 1–30 line items with distinct menu ids and integer quantities from 1 to 20. Prices come from the database; client-supplied prices are ignored. Totals use the retained PHP tax rounding (`intdiv(subtotal + 5, 10)`). A repeated identical request returns the original order; reusing the key with a different payload returns 409.
+`POST /api/orders.php` accepts an `application/json` object with `customer_name`, `order_type` (`dine-in` or `takeaway`), an optional `table_number` for dine-in, an `idempotency_key` of 16–128 URL-safe characters, and 1–30 line items with distinct menu ids and integer quantities from 1 to 20. Prices come from the database; client-supplied prices are ignored. Totals use the retired PHP contract's tax rounding (`intdiv(subtotal + 5, 10)`). A repeated identical request returns the original order; reusing the key with a different payload returns 409.
 
-`GET /api/orders.php?id=<32 hex>` returns the private order view; guests must send `X-Receipt-Token: <64 hex>`, while an authenticated admin may read any order without it. Wrong or missing tokens and unknown order ids are refused with 403; the retained PHP checks the token before the id shape, so a malformed id returns 404 only when a valid token is supplied and 403 otherwise. Guest listing without an id returns 401, and unsupported methods return the JSON 405 contract with `Allow: GET, POST, PATCH`.
+`GET /api/orders.php?id=<32 hex>` returns the private order view; guests must send `X-Receipt-Token: <64 hex>`, while an authenticated admin may read any order without it. Wrong or missing tokens and unknown order ids are refused with 403; the retired PHP contract checks the token before the id shape, so a malformed id returns 404 only when a valid token is supplied and 403 otherwise. Guest listing without an id returns 401, and unsupported methods return the JSON 405 contract with `Allow: GET, POST, PATCH`.
 
-Checkout bodies are limited to 64 KiB and just-over-limit bodies receive the JSON 413 contract; bodies beyond the framework's 2 MiB transport cap are refused by the transport layer before the handler runs. CORS is disabled, so the API answers same-origin requests only, like the retained PHP application. State-changing requests require the session's CSRF token in `X-CSRF-Token`; `GET /api/session.php` issues a 64-character lowercase-hex token and the `asteria_session` cookie (`HttpOnly`, `SameSite=Strict`), and a missing or wrong token returns 403 `Token CSRF tidak valid.`.
+Checkout bodies are limited to 64 KiB and just-over-limit bodies receive the JSON 413 contract; bodies beyond the framework's 2 MiB transport cap are refused by the transport layer before the handler runs. CORS is disabled, so the API answers same-origin requests only, like the retired PHP application. State-changing requests require the session's CSRF token in `X-CSRF-Token`; `GET /api/session.php` issues a 64-character lowercase-hex token and the `asteria_session` cookie (`HttpOnly`, `SameSite=Strict`), and a missing or wrong token returns 403 `Token CSRF tidak valid.`.
 
 The Rust schema stores a canonical-JSON request fingerprint rather than the PHP `request_hash`, so orders created by the PHP runtime are not replayable by the Rust runtime; never point the Rust runtime at the PHP schema. The orders migration uses `IF NOT EXISTS` so a partially applied migration is rerunnable, which also means an incompatible pre-existing table is not detected at migration time; checkout fails closed instead.
 
-Admin login is `POST /api/auth.php` with `username` and `password`; it verifies the same bcrypt hashes the PHP runtime stores, counts five failed attempts per hashed client address in a 900-second window before answering 429 with `Retry-After`, rotates the session id on success, and stores `admin_id` and `last_seen`. `DELETE /api/auth.php` invalidates the session, and `GET /api/session.php` reports `authenticated` while the session is under thirty idle minutes. The `admins` table is created by migration but never seeded by the runtime.
+Admin login is `POST /api/auth.php` with `username` and `password`; it verifies the same bcrypt hashes the PHP runtime stores, counts five failed attempts per hashed client address in a 900-second window before answering 429 with `Retry-After`, rotates the session id on success, and stores `admin_id`, its `admin_epoch` and `last_seen`. `DELETE /api/auth.php` invalidates the session, and `GET /api/session.php` reports `authenticated` while the session is under thirty idle minutes. The `admins` table is created by migration but never seeded by the runtime.
 
 ## Pages and browser parity
 
@@ -56,7 +56,7 @@ Set `APP_BASE_PATH` to the repository root and the runtime serves the existing p
 
 ## Parity status
 
-Verified against the retained PHP contract on the Rust runtime: menu payload and ordering; guest checkout validation, server pricing, 10% tax rounding, immutable snapshots, idempotent replay, conflicting reuse (409), race recovery, rollback and unavailable-database refusal; private receipts with the token-before-id ordering; CSRF on every non-GET request; admin login against existing bcrypt hashes, throttling, rotation, sliding expiry and logout; the admin queue with the allowlisted transitions; menu price/availability edits; and the pages themselves served from the same origin.
+Verified against the retired PHP contract on the Rust runtime: menu payload and ordering; guest checkout validation, server pricing, 10% tax rounding, immutable snapshots, idempotent replay, conflicting reuse (409), race recovery, rollback and unavailable-database refusal; private receipts with the token-before-id ordering; CSRF on every non-GET request; admin login against existing bcrypt hashes, throttling, rotation, sliding expiry and logout; the admin queue with the allowlisted transitions; menu price/availability edits; and the pages themselves served from the same origin.
 
 Browser evidence: `scripts/rust-browser-parity.py` drives Chromium through the guest journey and the admin journey (guest denial, login, queue, one transition, a refused transition, a menu edit that survives reload, logout revocation), on both the guest menu page and the admin page at 390×844 with zero horizontal overflow, plus a keyboard-driven cart form (the menu item is added by click) that submits with Enter and ends on a receipt whose customer, line and server total are asserted. Screenshots land in `.local/browser-parity`.
 
@@ -77,21 +77,17 @@ The local database volume is persistent across `scripts/rust-db.sh down` and `up
 
 ## Run the foundation server manually
 
-After `check` and `scripts/rust-db.sh up`, load the private connection file without printing it, apply the migration and seed, then launch the server:
+After `check` and `scripts/rust-db.sh up`, apply the migration and seed, then launch the server:
 
 ```sh
-set -a
-. .local/rust.env
-set +a
-
-APP_ENV=local .local/rust-target/debug/asteria-cafe-rust migrate
-APP_ENV=local .local/rust-target/debug/asteria-cafe-rust db:seed
-APP_ENV=local SERVER_HOST=127.0.0.1 SERVER_PORT=8081 \
-  .local/rust-target/debug/asteria-cafe-rust
+scripts/rust-serve.sh --prepare     # migrate and seed once
+PORT=8081 scripts/rust-serve.sh     # serve
 ```
+
+Administrator provisioning is native too. `scripts/rust-serve.sh --admin <username>` runs `admin:create` inside the same restricted container with the password prompt attached to your terminal, and `--admin <username> --password-file <file>` reads a mode-0600 file for scripted provisioning; the database URL arrives by `--env-file` and never enters your shell. The command enforces 3-80 characters of `A-Z a-z 0-9 _ . -` for the user name and 12-72 bytes for the password, exits non-zero when either is refused, and upserts an existing user name. A reset bumps `admins.session_epoch`, so sessions opened with the old password stop authenticating immediately. If you must run the binary directly, scope the connection string to that single command instead of exporting it; sourcing `.local/rust.env` into an interactive shell leaves `DATABASE_URL`, including the database password, in the environment of every later command. `scripts/rust-serve.sh` and `scripts/rust-serve.sh --admin` already pass the file safely.
 
 Then use `http://127.0.0.1:8081/up` and `http://127.0.0.1:8081/api/menu.php`. Stop the server with Ctrl-C. Rust is the runtime; this manual path is for debugging and does not imply a deployment.
 
 ## GitHub Actions
 
-`.github/workflows/rust.yml` is additive and runs on pushes and pull requests targeting `main`; `.github/workflows/verify.yml` is unchanged. The Rust job has only `contents: read`, checks out with a full action commit SHA, runs the same wrapper checks, then starts a disposable official MySQL 8.4 container pinned to index digest `sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00`. It creates per-run 256-bit random database/root passwords in mode-0600 ignored files, exercises the same process smoke against an `asteria_test_ci` database, and removes only its own container and credentials on exit. No repository secrets or production credentials are used.
+`.github/workflows/rust.yml` is additive and runs on pushes and pull requests targeting `main`; `.github/workflows/verify.yml` runs the repository and JavaScript checks only, with no database service since the PHP harness was retired. The Rust job has only `contents: read`, checks out with a full action commit SHA, runs the same wrapper checks, then starts a disposable official MySQL 8.4 container pinned to index digest `sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00`. It creates per-run 256-bit random database/root passwords in mode-0600 ignored files, exercises the same process smoke against an `asteria_test_ci` database, and removes only its own container and credentials on exit. No repository secrets or production credentials are used.

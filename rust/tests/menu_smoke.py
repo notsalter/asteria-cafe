@@ -991,5 +991,53 @@ class MenuSmoke(unittest.TestCase):
                 assert b"index of" not in body.lower(), f"{path} must not list a directory"
 
 
+    def test_17_admin_password_reset_revokes_existing_sessions(self):
+        admin_hash = "$2y$" + "12$GROiMHcD8e2vl9WmyClvzOVvDvW.77/aaKCqxGRguk0vxIM7QXeUq"
+        with MysqlClient(self.env) as mysql:
+            mysql.query("DELETE FROM admins WHERE username = 'smoke-reset'")
+            mysql.query(
+                f"INSERT INTO admins (username, password_hash) VALUES ('smoke-reset', '{admin_hash}')"
+            )
+            mysql.query("DELETE FROM login_attempts")
+
+        credentials, _ = self.session_credentials()
+        status, headers, _ = json_request(
+            self.base + "/api/auth.php",
+            {"username": "smoke-reset", "password": "smoke-admin-password"},
+            headers=credentials,
+        )
+        assert status == 200, f"the seeded admin must log in, saw {status}"
+        cookie = headers["Set-Cookie"].split(";", 1)[0]
+        status, _, body = http_request(self.base + "/api/session.php", headers={"cookie": cookie})
+        assert json_payload(body, "session state must be JSON")["authenticated"] is True
+
+        # A password reset bumps the epoch, as admin:create does; the session
+        # opened before the reset must stop authenticating.
+        with MysqlClient(self.env) as mysql:
+            mysql.query(
+                "UPDATE admins SET session_epoch = session_epoch + 1 WHERE username = 'smoke-reset'"
+            )
+
+        status, _, body = http_request(self.base + "/api/session.php", headers={"cookie": cookie})
+        assert json_payload(body, "session state must be JSON")["authenticated"] is False, (
+            "a session opened before the reset must not authenticate"
+        )
+
+        # A fresh login picks up the new epoch and works again.
+        credentials, _ = self.session_credentials()
+        status, headers, _ = json_request(
+            self.base + "/api/auth.php",
+            {"username": "smoke-reset", "password": "smoke-admin-password"},
+            headers=credentials,
+        )
+        assert status == 200, f"the reset admin must log in again, saw {status}"
+        cookie = headers["Set-Cookie"].split(";", 1)[0]
+        status, _, body = http_request(self.base + "/api/session.php", headers={"cookie": cookie})
+        assert json_payload(body, "session state must be JSON")["authenticated"] is True
+
+        with MysqlClient(self.env) as mysql:
+            mysql.query("DELETE FROM admins WHERE username = 'smoke-reset'")
+            mysql.query("DELETE FROM login_attempts")
+
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]], verbosity=2)

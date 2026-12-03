@@ -1,3 +1,4 @@
+pub mod admin_command;
 pub mod app;
 pub mod auth;
 pub mod canonical;

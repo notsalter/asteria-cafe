@@ -55,6 +55,9 @@ pub fn configure() -> ApplicationBuilder {
             routing.api(crate::routes::api::routes).health("/up");
         })
         .with_migrations(laravel::db::migrations!("database/migrations"))
+        .with_commands(|commands, _| {
+            commands.add::<crate::admin_command::CreateAdmin>();
+        })
         .with_seeders(|seeders, _| {
             seeders.discover(env!("CARGO_CRATE_NAME"));
         })
@@ -63,9 +66,8 @@ pub fn configure() -> ApplicationBuilder {
             assert_public_is_safe(&config.app.base_path)
         })
         .with_middleware(|middleware, _| {
-            // The static fallback must never answer a non-canonical path: the
-            // retained PHP endpoints live under public/api and would be served
-            // as source.
+            // The static fallback must never answer a non-canonical path: a
+            // stray script under public/api would otherwise be served as source.
             middleware.prepend(crate::canonical::CanonicalPaths);
         })
         .with_config(|config, _| {

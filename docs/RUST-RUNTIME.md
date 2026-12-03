@@ -49,6 +49,10 @@ The Rust schema stores a canonical-JSON request fingerprint rather than the PHP 
 
 Admin login is `POST /api/auth.php` with `username` and `password`; it verifies the same bcrypt hashes the PHP runtime stores, counts five failed attempts per hashed client address in a 900-second window before answering 429 with `Retry-After`, rotates the session id on success, and stores `admin_id` and `last_seen`. `DELETE /api/auth.php` invalidates the session, and `GET /api/session.php` reports `authenticated` while the session is under thirty idle minutes. The `admins` table is created by migration but never seeded by the runtime.
 
+## Pages and browser parity
+
+Set `APP_BASE_PATH` to the repository root and the runtime serves the existing pages (`/`, `/menu.html`, `/cart.html`, `/receipt.html`, `/admin.html`, `/assets/...`) from `public/` on the same origin as `/api/*`, so the unchanged frontend runs against Rust without a proxy. `scripts/rust-disposable-smoke.py` runs the process smoke against disposable MySQL, and `scripts/rust-browser-parity.py` migrates a disposable database, serves the real pages and drives Chromium through menu → cart → checkout → receipt, writing screenshots under the private `.local/browser-parity` directory. Screenshots are evidence artifacts, not a human visual sign-off.
+
 The local database volume is persistent across `scripts/rust-db.sh down` and `up`; do not remove it to reset a test. This foundation smoke is for the disposable project-local database, never production.
 
 ## Run the foundation server manually

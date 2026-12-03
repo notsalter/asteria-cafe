@@ -949,5 +949,28 @@ class MenuSmoke(unittest.TestCase):
             mysql.query("DELETE FROM admins WHERE username = 'smoke-admin'")
 
 
+    def test_16_pages_are_served_from_the_same_runtime(self):
+        pages = ("/", "/index.html", "/menu.html", "/cart.html", "/receipt.html", "/admin.html")
+        for path in pages:
+            with self.subTest(path=path):
+                status, headers, body = http_request(self.base + path)
+                assert status == 200, f"{path} must be served, saw {status}"
+                assert headers.get("Content-Type", "").startswith("text/html"), (
+                    f"{path} must be HTML, saw {headers.get('Content-Type')!r}"
+                )
+                assert b"<html" in body.lower(), f"{path} must return a document"
+
+        status, headers, body = http_request(self.base + "/assets/app.js")
+        assert status == 200, "the shared JavaScript must be served"
+        assert "javascript" in headers.get("Content-Type", ""), headers.get("Content-Type")
+        assert b"addEventListener" in body or b"function" in body, "the served script must look like code"
+
+        for path in ("/nope.html", "/assets/", "/assets"):
+            with self.subTest(path=path):
+                status, _, body = http_request(self.base + path)
+                assert status == 404, f"{path} must not be served, saw {status}"
+                assert b"index of" not in body.lower(), f"{path} must not list a directory"
+
+
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]], verbosity=2)

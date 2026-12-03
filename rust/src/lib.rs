@@ -1,5 +1,6 @@
 pub mod app;
 pub mod auth;
+pub mod canonical;
 pub mod checkout;
 pub mod menu;
 pub mod orders;

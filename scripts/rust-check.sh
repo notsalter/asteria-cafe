@@ -110,7 +110,10 @@ smoke() {
     rm -rf -- "$SMOKE_STAGE"
   }
   trap cleanup_smoke EXIT
-  install -d -m 700 -- "$SMOKE_STAGE/rust/tests" "$SMOKE_STAGE/rust/bin" "$SMOKE_STAGE/rust/target" "$SMOKE_STAGE/data" "$SMOKE_STAGE/.local" "$SMOKE_STAGE/mysql/bin" "$SMOKE_STAGE/mysql/lib64" "$SMOKE_STAGE/mysql/share"
+  install -d -m 700 -- "$SMOKE_STAGE/rust/tests" "$SMOKE_STAGE/rust/bin" "$SMOKE_STAGE/rust/target" "$SMOKE_STAGE/data" "$SMOKE_STAGE/.local" "$SMOKE_STAGE/mysql/bin" "$SMOKE_STAGE/mysql/lib64" "$SMOKE_STAGE/mysql/share" "$SMOKE_STAGE/public"
+  if [[ -d "$ROOT/public" && ! -L "$ROOT/public" ]]; then
+    cp -R --no-preserve=ownership -- "$ROOT/public/." "$SMOKE_STAGE/public/"
+  fi
   install -m 600 -- "$ROOT/rust/tests/menu_smoke.py" "$SMOKE_STAGE/rust/tests/menu_smoke.py"
   install -m 700 -- "$binary" "$SMOKE_STAGE/rust/bin/asteria-cafe-rust"
   install -m 600 -- "$ROOT/data/menu.json" "$SMOKE_STAGE/data/menu.json"
@@ -311,6 +314,7 @@ PY
     --env HOME=/tmp/home \
     --env PATH=/workspace/mysql/bin:/usr/local/bin:/usr/bin:/bin \
     --env APP_ENV=test \
+    --env APP_BASE_PATH=/workspace \
     --env ASTERIA_TEST_ENV=/workspace/.local/rust.env \
     "${allow_project_db[@]}" \
     --mount "type=bind,source=$SMOKE_STAGE,target=/workspace,readonly" \

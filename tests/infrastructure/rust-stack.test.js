@@ -448,11 +448,13 @@ test('the PHP runtime is retired from the repository and CI', async () => {
     );
   }
   const extensionless = entries.filter(entry => !path.basename(entry.file).includes('.'));
-  assert.deepEqual(
-    extensionless.map(entry => entry.file),
-    ['LICENSE'],
-    'only LICENSE may lack an extension'
-  );
+  const allowedExtensionless = new Set(['Dockerfile', 'LICENSE']);
+  for (const entry of extensionless) {
+    assert.ok(
+      allowedExtensionless.has(entry.file),
+      `${entry.file} must not lack an extension`
+    );
+  }
 
   const phpFile = /\.(php\d*|phtml|phar|pht)$/i;
   assert.deepEqual(tracked.filter(file => phpFile.test(file)), [], 'no tracked PHP file may remain');

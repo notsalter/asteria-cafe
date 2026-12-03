@@ -427,22 +427,41 @@ test('the PHP runtime is retired from the repository and CI', async () => {
     .split('\0')
     .filter(Boolean);
   assert.ok(tracked.length > 30, 'git ls-files must list the repository');
-  assert.deepEqual(tracked.filter(file => file.endsWith('.php')), [], 'no tracked PHP file may remain');
+
+  const phpFile = /\.(php\d*|phtml|phar|pht)$/i;
+  assert.deepEqual(tracked.filter(file => phpFile.test(file)), [], 'no tracked PHP file may remain');
 
   for (const directory of ['public/api', 'bin', 'src', 'tests/backend', 'database']) {
     assert.equal(existsSync(path.join(root, directory)), false, `${directory} must be gone`);
   }
   assert.equal(existsSync(path.join(root, 'compose.yml')), false, 'the PHP compose stack must be gone');
 
-  const configuration = tracked.filter(
-    file => file.startsWith('.github/workflows/') || /^compose(\.[^/]*)?\.ya?ml$/.test(file)
+  // Every place a PHP runtime could be started again: any compose file at any
+  // depth, every CI definition, and container build definitions.
+  const configuration = tracked.filter(file =>
+    /(^|\/)(docker-)?compose[^/]*\.ya?ml$/.test(file) ||
+    file.startsWith('.github/workflows/') ||
+    file.startsWith('.github/actions/') ||
+    /(^|\/)(\.gitlab-ci\.ya?ml|\.circleci\/[^/]+\.ya?ml|Jenkinsfile)$/.test(file)
   );
-  assert.ok(configuration.length >= 3, 'workflows and compose files must be scanned');
+  assert.ok(configuration.length >= 3, 'compose files and CI definitions must be scanned');
   for (const file of configuration) {
     const text = await readFile(path.join(root, file), 'utf8');
     assert.doesNotMatch(text, /\bphp\b|mariadb/i, `${file} must not start PHP or MariaDB`);
   }
 
-  const serve = await readFile(new URL('../../scripts/rust-serve.sh', import.meta.url), 'utf8');
-  assert.doesNotMatch(serve, /\bphp\b/i, 'the serve script must not mention PHP');
+  // Scripts must not invoke PHP, and documentation must not claim the retired
+  // sources are still present.
+  for (const file of tracked.filter(name => name.startsWith('scripts/') && name.endsWith('.sh'))) {
+    const text = await readFile(path.join(root, file), 'utf8');
+    assert.doesNotMatch(text, /(^|[\s'"=])php([\s'"]|$)|php-cgi/i, `${file} must not invoke PHP`);
+  }
+  for (const file of tracked.filter(name => name.endsWith('.md'))) {
+    const text = await readFile(path.join(root, file), 'utf8');
+    assert.doesNotMatch(
+      text,
+      /PHP sources are retained|retained PHP (application|app|sources?)|PHP files? remain/i,
+      `${file} must not claim the PHP sources are retained`
+    );
+  }
 });

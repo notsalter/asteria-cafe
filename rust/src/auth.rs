@@ -22,6 +22,11 @@ struct AdminRow {
     password_hash: String,
 }
 
+#[derive(Debug, FromRow)]
+struct EpochRow {
+    session_epoch: i64,
+}
+
 #[derive(Debug)]
 enum Authenticated {
     Success(i64),
@@ -76,7 +81,15 @@ pub async fn login(request: Request) -> (StatusCode, HeaderMap, Json<Value>) {
             if session.regenerate().is_err() {
                 return error(StatusCode::INTERNAL_SERVER_ERROR, SERVICE_UNAVAILABLE);
             }
+            let epoch = db::query!("SELECT session_epoch FROM admins WHERE id = {admin_id}")
+                .select_as::<EpochRow>()
+                .await
+                .ok()
+                .and_then(|mut rows| rows.pop())
+                .map(|row| row.session_epoch)
+                .unwrap_or(0);
             session.put("admin_id", admin_id);
+            session.put("admin_epoch", epoch);
             session.put("last_seen", now_seconds());
             api_response(StatusCode::OK, json!({ "authenticated": true }))
         }
@@ -102,18 +115,29 @@ pub async fn logout(session: Session) -> (StatusCode, HeaderMap, Json<Value>) {
     api_response(StatusCode::OK, json!({ "authenticated": false }))
 }
 
-/// The authenticated flag for `GET /api/session.php`, expiring idle sessions.
-pub fn authenticated(session: &Session) -> bool {
+/// The authenticated flag for `GET /api/session.php`, expiring idle sessions
+/// and rejecting sessions opened before the admin's password was reset.
+pub async fn authenticated(session: &Session) -> bool {
     let admin: Option<i64> = session.get("admin_id");
     let last_seen: Option<i64> = session.get("last_seen");
     let active = match (admin, last_seen) {
         (Some(_), Some(last_seen)) => now_seconds().saturating_sub(last_seen) < 1_800,
         _ => false,
     };
-    if active {
-        // The window slides on activity, as PHP refreshes `last_seen` per request.
-        session.put("last_seen", now_seconds());
-        return true;
+    if active && let Some(admin_id) = admin {
+        let stored: Option<i64> = session.get("admin_epoch");
+        let current: Option<i64> =
+            db::query!("SELECT session_epoch FROM admins WHERE id = {admin_id}")
+                .select_as::<EpochRow>()
+                .await
+                .ok()
+                .and_then(|mut rows| rows.pop())
+                .map(|row| row.session_epoch);
+        if current.is_some() && current == stored {
+            // The window slides on activity, as PHP refreshes `last_seen`.
+            session.put("last_seen", now_seconds());
+            return true;
+        }
     }
     if session.exists("admin_id") {
         session.flush();

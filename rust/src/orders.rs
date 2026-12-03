@@ -77,7 +77,7 @@ pub async fn patch(
     headers: HeaderMap,
     body: Body,
 ) -> (StatusCode, HeaderMap, Json<Value>) {
-    if !crate::auth::authenticated(&session) {
+    if !crate::auth::authenticated(&session).await {
         return error(StatusCode::UNAUTHORIZED, "Silakan masuk sebagai admin.");
     }
     let content_type = headers
@@ -551,10 +551,10 @@ fn query_id(request: &Request) -> IdParameter {
 }
 
 pub async fn show(request: Request) -> (StatusCode, HeaderMap, Json<Value>) {
-    let admin = request
-        .session()
-        .map(crate::auth::authenticated)
-        .unwrap_or(false);
+    let admin = match request.session() {
+        Ok(session) => crate::auth::authenticated(session).await,
+        Err(_) => false,
+    };
 
     let id = match query_id(&request) {
         IdParameter::Missing => {

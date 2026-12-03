@@ -2,7 +2,7 @@
 
 ## Before opening a change
 
-- Read [docs/GOAL.md](docs/GOAL.md) for the retained PHP app and [docs/RUST-MIGRATION-GOAL.md](docs/RUST-MIGRATION-GOAL.md) for the authorized gradual Laravel Rust migration. Laravel Rust is the runtime; the PHP sources are retained as reference only. Preserve the Indonesian interface and actual MySQL, and limit changes to the current milestone.
+- Read [docs/RUST-MIGRATION-GOAL.md](docs/RUST-MIGRATION-GOAL.md) for the authorized migration record and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the runtime as it stands. Laravel Rust is the runtime; the PHP application was deleted after the retirement gate. Preserve the Indonesian interface and actual MySQL, and limit changes to the current milestone.
 - Do not add credentials, customer records, local databases, generated build output, or files copied from another project.
 - Keep UI copy specific to the cafe flow. Do not add invented reviews, statistics, addresses, hours, or payment claims.
 - Use native HTML controls, visible labels, keyboard focus, and a real empty, loading, and error state for data views.

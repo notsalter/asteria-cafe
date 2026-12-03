@@ -52,7 +52,7 @@ pub async fn update(
 ) -> (StatusCode, HeaderMap, Json<serde_json::Value>) {
     use http_body_util::BodyExt;
 
-    if !crate::auth::authenticated(&session) {
+    if !crate::auth::authenticated(&session).await {
         return api_response(
             StatusCode::UNAUTHORIZED,
             serde_json::json!({"error": "Silakan masuk sebagai admin."}),

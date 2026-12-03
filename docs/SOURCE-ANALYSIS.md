@@ -4,7 +4,7 @@
 
 Reference: [JuliaDinda21/Chill-Cafe-Website](https://github.com/JuliaDinda21/Chill-Cafe-Website), Git revision `63bb1ca12a45893ae0d8bb78b057dd79388b36bf`. The clone was created without a checkout. Inspection used Git objects, not execution of its application, editor tasks, workflows, dependencies or payment endpoints. No original source, assets, credentials or history are imported into Asteria.
 
-Asteria's retained PHP baseline is `8e6389f7945781c47daa03f0714968f89243099b`. The Rust replacement preserves that clean implementation's trust boundaries rather than reproducing the original's unsafe behavior.
+The baseline this rewrite started from is the PHP commit `8e6389f7945781c47daa03f0714968f89243099b`. The Rust replacement preserves that clean implementation's trust boundaries rather than reproducing the original's unsafe behavior.
 
 ## Core workflow
 
@@ -30,4 +30,4 @@ This is a workflow/parity analysis, not a full historical security audit or reme
 
 ## Gradual implementation
 
-The [migration tracker](RUST-MIGRATION.md) owns the sequential PR plan. Foundation issue #4 introduces only the parallel framework/MySQL health and menu slice with private phpMyAdmin tooling. Guest checkout/receipt, admin parity and final integration/cutover are separate milestones. The PHP app remained available until parity was verified and is now retained as reference only; no production deployment or data migration is part of these changes.
+The [migration tracker](RUST-MIGRATION.md) owns the sequential PR plan. Foundation issue #4 introduces only the parallel framework/MySQL health and menu slice with private phpMyAdmin tooling. Guest checkout/receipt, admin parity and final integration/cutover are separate milestones. The PHP app stayed available until parity was verified and was then deleted after the retirement gate; no production deployment or data migration is part of these changes.

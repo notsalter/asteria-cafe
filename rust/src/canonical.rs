@@ -11,8 +11,8 @@ use laravel::prelude::*;
 use percent_encoding::percent_decode_str;
 
 /// The only API paths the runtime routes. Any other `/api/...` path is refused
-/// before the static fallback, so a stray PHP file under `public/api` is never
-/// served as source.
+/// before the static fallback, so a stray script file under `public/api` is
+/// never served as source.
 const API_PATHS: [&str; 4] = [
     "/api/menu.php",
     "/api/orders.php",
@@ -21,8 +21,9 @@ const API_PATHS: [&str; 4] = [
 ];
 
 /// Extensions that must never be served as static files.
-const BLOCKED_EXTENSIONS: [&str; 10] = [
-    "php", "phtml", "phar", "bak", "orig", "sql", "env", "ini", "log", "swp",
+const BLOCKED_EXTENSIONS: [&str; 18] = [
+    "php", "php3", "php4", "php5", "php7", "php8", "phtml", "phar", "pht", "bak", "orig", "sql",
+    "env", "ini", "log", "swp", "sh", "py",
 ];
 
 pub struct CanonicalPaths;

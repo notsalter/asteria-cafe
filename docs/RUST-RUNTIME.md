@@ -88,6 +88,21 @@ Administrator provisioning is native too. `scripts/rust-serve.sh --admin <userna
 
 Then use `http://127.0.0.1:8081/up` and `http://127.0.0.1:8081/api/menu.php`. Stop the server with Ctrl-C. Rust is the runtime; this manual path is for debugging and does not imply a deployment.
 
+## Container deployment
+
+`Dockerfile` builds the runtime in a pinned Rust stage and ships it on `debian:trixie-slim` as an unprivileged user (UID 10001) listening on `0.0.0.0:8080`. The entrypoint runs `migrate --force` and `db:seed --force` before serving, so a fresh database is created, migrated and seeded on first boot; `db:seed` is idempotent. Set `DATABASE_URL`, `APP_KEY` (base64, 32 bytes), `APP_URL` (the public origin) and optionally `APP_ENV`; the image already sets `APP_DEBUG=false` and `APP_BASE_PATH=/app`.
+
+```sh
+docker build -t asteria-cafe .
+docker run -d --name asteria -p 8080:8080 \
+  -e DATABASE_URL="mysql://user:password@host:3306/asteria" \
+  -e APP_KEY="base64:..." \
+  -e APP_URL="http://127.0.0.1:8080" \
+  asteria-cafe
+```
+
+The health check probes `/up`, which answers without touching the database.
+
 ## GitHub Actions
 
 `.github/workflows/rust.yml` is additive and runs on pushes and pull requests targeting `main`; `.github/workflows/verify.yml` runs the repository and JavaScript checks only, with no database service since the PHP harness was retired. The Rust job has only `contents: read`, checks out with a full action commit SHA, runs the same wrapper checks, then starts a disposable official MySQL 8.4 container pinned to index digest `sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00`. It creates per-run 256-bit random database/root passwords in mode-0600 ignored files, exercises the same process smoke against an `asteria_test_ci` database, and removes only its own container and credentials on exit. No repository secrets or production credentials are used.

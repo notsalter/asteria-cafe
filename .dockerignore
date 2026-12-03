@@ -1,7 +1,16 @@
 .git
 .env
+.env.*
+.local
 node_modules
 vendor
 coverage
+rust/target
+docs
+tests
+artifacts
+scripts
+.github
+*.md
 *.sql
 *.db

@@ -5,18 +5,33 @@ use laravel::foundation::ApplicationBuilder;
 
 /// Refuse to serve a `public` tree that contains a symlink: the static file
 /// server follows links, so a single link would expose files outside `public`.
-pub fn assert_public_is_safe() -> Result<(), String> {
-    let base = std::env::var_os("APP_BASE_PATH")
-        .map_or_else(|| std::path::PathBuf::from("."), std::path::PathBuf::from);
+///
+/// The check runs against the resolved configuration inside the boot hook, so
+/// it sees the same base path the static server uses even when `APP_BASE_PATH`
+/// comes from a `.env` file rather than the process environment.
+pub fn assert_public_is_safe(base: &std::path::Path) -> Result<(), laravel::Error> {
     let public = base.join("public");
+    let fail = |message: String| {
+        laravel::Error::new(
+            laravel::http::StatusCode::INTERNAL_SERVER_ERROR,
+            std::io::Error::other(message),
+        )
+    };
+
     match std::fs::symlink_metadata(&public) {
         Ok(metadata) if metadata.file_type().is_symlink() => {
-            return Err("public must not be a symlink".to_owned());
+            return Err(fail("public must not be a symlink".to_owned()));
         }
-        Ok(metadata) if metadata.is_dir() => scan_for_symlinks(&public)?,
-        _ => return Ok(()),
+        Ok(metadata) if metadata.is_dir() => {}
+        _ => {
+            return Err(fail(format!(
+                "public directory is missing at {}",
+                public.display()
+            )));
+        }
     }
-    Ok(())
+
+    scan_for_symlinks(&public).map_err(fail)
 }
 
 fn scan_for_symlinks(directory: &std::path::Path) -> Result<(), String> {
@@ -42,6 +57,10 @@ pub fn configure() -> ApplicationBuilder {
         .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_seeders(|seeders, _| {
             seeders.discover(env!("CARGO_CRATE_NAME"));
+        })
+        .booted(|_app| async move {
+            let config = laravel::config::config();
+            assert_public_is_safe(&config.app.base_path)
         })
         .with_middleware(|middleware, _| {
             // The static fallback must never answer a non-canonical path: the

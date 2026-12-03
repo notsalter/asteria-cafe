@@ -10,18 +10,49 @@ use laravel::http::{Middleware, Next, Request, Response};
 use laravel::prelude::*;
 use percent_encoding::percent_decode_str;
 
+/// The only API paths the runtime routes. Any other `/api/...` path is refused
+/// before the static fallback, so a stray PHP file under `public/api` is never
+/// served as source.
+const API_PATHS: [&str; 4] = [
+    "/api/menu.php",
+    "/api/orders.php",
+    "/api/auth.php",
+    "/api/session.php",
+];
+
+/// Extensions that must never be served as static files.
+const BLOCKED_EXTENSIONS: [&str; 10] = [
+    "php", "phtml", "phar", "bak", "orig", "sql", "env", "ini", "log", "swp",
+];
+
 pub struct CanonicalPaths;
 
 impl Middleware for CanonicalPaths {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        if !is_canonical(request.path()) {
+        let path = request.path();
+        if !is_canonical(path) || !is_allowed(path) {
             return Ok(not_found(&request));
         }
         Ok(next.run(request).await)
     }
 }
 
-fn is_canonical(path: &str) -> bool {
+pub fn is_allowed(path: &str) -> bool {
+    if path.starts_with("/api/") {
+        // Exactly the routed endpoints, nothing else under /api.
+        return API_PATHS.contains(&path);
+    }
+    let segment = path.rsplit('/').next().unwrap_or("");
+    match segment.rsplit_once('.') {
+        Some((_, extension)) => {
+            let extension = extension.to_ascii_lowercase();
+            !BLOCKED_EXTENSIONS.contains(&extension.as_str())
+        }
+        None => true,
+    }
+}
+
+pub fn is_canonical(path: &str) -> bool {
     if path == "/" {
         return true;
     }

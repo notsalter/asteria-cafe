@@ -58,6 +58,7 @@ def main() -> int:
 
     container_id: str | None = None
     summary: dict[str, object] = {}
+    mysql_mode = rust_mode = "unknown"
 
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))

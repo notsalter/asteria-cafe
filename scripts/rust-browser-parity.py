@@ -153,7 +153,8 @@ def main() -> int:
 
         migrate = run([str(BINARY), "migrate"], check=False, env=env)
         if migrate.returncode:
-            raise RuntimeError(f"migrate failed: {migrate.stderr.strip()[:400]}")
+            detail = migrate.stderr.replace(app_password, "[REDACTED]").replace(root_password, "[REDACTED]")
+            raise RuntimeError(f"migrate failed: {detail.strip()[:400]}")
 
         admin_user = "browser-admin"
         admin_secret = "smoke-admin-password"  # matches the test-only hash above
@@ -182,7 +183,8 @@ def main() -> int:
 
         seed = run([str(BINARY), "db:seed"], check=False, env=env)
         if seed.returncode:
-            raise RuntimeError(f"db:seed failed: {seed.stderr.strip()[:400]}")
+            detail = seed.stderr.replace(app_password, "[REDACTED]").replace(root_password, "[REDACTED]")
+            raise RuntimeError(f"db:seed failed: {detail.strip()[:400]}")
 
         server = subprocess.Popen([str(BINARY)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         base = env["APP_URL"]

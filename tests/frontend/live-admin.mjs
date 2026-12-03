@@ -123,6 +123,8 @@ try {
   await phone.getByLabel('Kata sandi', { exact: true }).fill(secret);
   await phone.getByRole('button', { name: 'Masuk admin', exact: true }).click();
   await phone.getByText('Tamu admin browser', { exact: false }).waitFor({ timeout: 15000 });
+  const phoneSession = await session(phone);
+  assert.equal(phoneSession.authenticated, true, 'the phone session must be authenticated');
   const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 1, `the mobile admin page must not scroll sideways, saw ${overflow}px`);
   if (shots) await phone.screenshot({ path: `${shots}/live-admin-mobile.png`, fullPage: true });
@@ -136,7 +138,11 @@ try {
   const guestPhone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const guestPhoneErrors = collectErrors(guestPhone);
   await guestPhone.goto(new URL('menu.html', base + '/').href);
-  await guestPhone.getByRole('heading', { level: 1 }).waitFor();
+  await guestPhone.getByRole('button', { name: /^Tambah / }).first().waitFor({ timeout: 15000 });
+  assert.ok(
+    (await guestPhone.locator('#menu-list').innerText()).trim().length > 0,
+    'the mobile guest menu must render before it is measured',
+  );
   const guestOverflow = await guestPhone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(guestOverflow <= 1, `the mobile guest menu must not scroll sideways, saw ${guestOverflow}px`);
   if (shots) await guestPhone.screenshot({ path: `${shots}/live-menu-mobile.png`, fullPage: true });

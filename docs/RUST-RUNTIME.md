@@ -53,6 +53,14 @@ Admin login is `POST /api/auth.php` with `username` and `password`; it verifies 
 
 Set `APP_BASE_PATH` to the repository root and the runtime serves the existing pages (`/`, `/menu.html`, `/cart.html`, `/receipt.html`, `/admin.html`, `/assets/...`) from `public/` on the same origin as `/api/*`, so the unchanged frontend runs against Rust without a proxy. `scripts/rust-disposable-smoke.py` runs the process smoke against disposable MySQL, and `scripts/rust-browser-parity.py` migrates a disposable database, serves the real pages and drives Chromium through menu → cart → checkout → receipt, writing screenshots under the private `.local/browser-parity` directory. Screenshots are evidence artifacts, not a human visual sign-off.
 
+## Parity status
+
+Verified against the retained PHP contract on the Rust runtime: menu payload and ordering; guest checkout validation, server pricing, 10% tax rounding, immutable snapshots, idempotent replay, conflicting reuse (409), race recovery, rollback and unavailable-database refusal; private receipts with the token-before-id ordering; CSRF on every non-GET request; admin login against existing bcrypt hashes, throttling, rotation, sliding expiry and logout; the admin queue with the allowlisted transitions; menu price/availability edits; and the pages themselves served from the same origin.
+
+Browser evidence: `scripts/rust-browser-parity.py` drives Chromium through the guest journey and the admin journey (guest denial, login, queue, one transition, a refused transition, a menu edit that survives reload, logout revocation), at 390×844 with zero horizontal overflow, plus a keyboard-only checkout ending on the receipt page. Screenshots land in `.local/browser-parity`.
+
+Not proven here, and honestly recorded: a human visual comparison of the pages (screenshots are artifacts, not sign-off), the cutover itself (PHP remains the default and the decision belongs to the owner), and any deployment or production data migration, which are out of scope.
+
 The local database volume is persistent across `scripts/rust-db.sh down` and `up`; do not remove it to reset a test. This foundation smoke is for the disposable project-local database, never production.
 
 ## Run the foundation server manually

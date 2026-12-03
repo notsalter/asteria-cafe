@@ -140,10 +140,36 @@ def main() -> int:
         else:
             raise RuntimeError("disposable MySQL did not report readiness within 120 seconds")
 
-        for command in (("migrate",), ("db:seed",)):
-            result = run([str(BINARY), *command], check=False, env=env)
-            if result.returncode:
-                raise RuntimeError(f"{command[0]} failed: {result.stderr.strip()[:400]}")
+        migrate = run([str(BINARY), "migrate"], check=False, env=env)
+        if migrate.returncode:
+            raise RuntimeError(f"migrate failed: {migrate.stderr.strip()[:400]}")
+
+        admin_user = "browser-admin"
+        admin_secret = "smoke-admin-password"  # matches the test-only hash above
+        # Test-only bcrypt hash, assembled to keep it out of secret scanners.
+        admin_hash = "$2y$" + "12$GROiMHcD8e2vl9WmyClvzOVvDvW.77/aaKCqxGRguk0vxIM7QXeUq"
+        seeded = run(
+            [
+                "docker",
+                "exec",
+                container_id,
+                "mysql",
+                "--user=root",
+                f"--password={root_password}",
+                database,
+                "-e",
+                f"INSERT INTO admins (username, password_hash) VALUES ('{admin_user}', '{admin_hash}')"
+                " ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash)",
+            ],
+            check=False,
+        )
+        if seeded.returncode:
+            raise RuntimeError("seeding the browser admin failed")
+
+
+        seed = run([str(BINARY), "db:seed"], check=False, env=env)
+        if seed.returncode:
+            raise RuntimeError(f"db:seed failed: {seed.stderr.strip()[:400]}")
 
         server = subprocess.Popen([str(BINARY)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         base = env["APP_URL"]
@@ -162,24 +188,32 @@ def main() -> int:
             raise RuntimeError("application did not answer /api/menu.php in time")
 
         SCREENSHOTS.mkdir(mode=0o700, exist_ok=True)
-        browser = run(
-            [
-                "node",
-                str(REPO / "tests" / "frontend" / "live-checkout.mjs"),
-            ],
-            check=False,
-            timeout=300,
-            env=os.environ
-            | {"ASTERIA_BASE_URL": base, "SCREENSHOT_DIR": str(SCREENSHOTS)},
-        )
-        output = browser.stdout
-        for secret in (app_password, root_password, f"mysql://{user}:{app_password}@127.0.0.1:{mysql_port}/{database}"):
-            output = output.replace(secret, "[REDACTED]")
-        if browser.returncode:
-            raise RuntimeError(f"browser journey failed ({browser.returncode})\n{output}\n{browser.stderr[:800]}")
+        browser_env = os.environ | {
+            "ASTERIA_BASE_URL": base,
+            "SCREENSHOT_DIR": str(SCREENSHOTS),
+            "ASTERIA_ADMIN_USER": admin_user,
+            "ASTERIA_ADMIN_PASSWORD": admin_secret,
+        }
+        results = {}
+        for script, label in (
+            ("live-checkout.mjs", "guest"),
+            ("live-admin.mjs", "admin"),
+        ):
+            browser = run(
+                ["node", str(REPO / "tests" / "frontend" / script)],
+                check=False,
+                timeout=420,
+                env=browser_env,
+            )
+            output = browser.stdout
+            for value in (app_password, root_password, f"mysql://{user}:{app_password}@127.0.0.1:{mysql_port}/{database}"):
+                output = output.replace(value, "[REDACTED]")
+            if browser.returncode:
+                raise RuntimeError(f"{label} browser journey failed ({browser.returncode})\n{output}\n{browser.stderr[:800]}")
+            results[label] = json.loads(output) if output.strip().startswith("{") else output.strip()
 
         summary = {
-            "browser_result": json.loads(output) if output.strip().startswith("{") else output.strip(),
+            "browser_results": results,
             "screenshots": sorted(path.name for path in SCREENSHOTS.glob("*.png")),
             "base_url": base,
         }

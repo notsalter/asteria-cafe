@@ -1,12 +1,12 @@
 # Asteria Cafe
 
-Asteria Cafe adalah situs pemesanan kafe dengan menu malam. Proyek ini dibangun dengan HTML, CSS, JavaScript vanilla, data menu JSON, PHP, PDO, dan MySQL. Semua kode aplikasi ditulis ulang untuk repositori ini.
+Asteria Cafe adalah situs pemesanan kafe dengan menu malam. Proyek ini dibangun dengan HTML, CSS, dan JavaScript vanilla di atas runtime Laravel Rust (beta 0.1.3) dengan MySQL 8.4. Aplikasi PHP yang lama tetap disimpan sebagai jalur rollback. Semua kode aplikasi ditulis ulang untuk repositori ini.
 
 Situs ini ditujukan untuk tamu Indonesia. Menu dan harga dalam rupiah adalah data demonstrasi. Checkout hanya membuat pesanan demo. Situs ini tidak menagih kartu, menghubungi penyedia pembayaran, atau menyatakan pesanan sudah dibayar.
 
 ## Tangkapan layar
 
-Gambar berikut diambil dari server PHP lokal dengan data uji sementara.
+Gambar berikut diambil dari server lokal dengan data uji sementara.
 
 ![Halaman beranda Asteria Cafe](docs/screenshots/home-demo.png)
 
@@ -28,34 +28,46 @@ Gambar berikut diambil dari server PHP lokal dengan data uji sementara.
 - HTML dan CSS.
 - Modul JavaScript vanilla.
 - Bootstrap CSS 5.3.3 yang disertakan di repositori agar situs dapat berjalan secara lokal.
-- PHP 8.3 atau lebih baru dengan PDO MySQL.
-- MySQL atau MariaDB.
-- Node.js 20 atau lebih baru untuk menjalankan pengujian JavaScript.
+- Laravel Rust 0.1.3 (pin persis di `rust/Cargo.toml`) dengan MySQL 8.4.
+- Docker Engine dan Docker Compose v2 untuk menjalankan runtime, basis data, dan pengujian.
+- Node.js 20 atau lebih baru untuk pengujian JavaScript dan Playwright.
+- PHP 8.3 atau lebih baru dengan PDO MySQL hanya untuk jalur rollback.
 
 Situs tidak membutuhkan framework frontend, ORM, kredensial pembayaran, atau data pelanggan sungguhan.
 
-## Menjalankan secara lokal
+## Menjalankan secara lokal (default: Laravel Rust)
+
+1. Nyalakan MySQL 8.4 lokal. Skrip membuat kredensial acak di `.local/` (mode `0600`, diabaikan Git):
+
+   ```sh
+   scripts/rust-db.sh up
+   ```
+
+2. Bangun binary Rust di container terbatas, lalu jalankan migrasi dan seed:
+
+   ```sh
+   scripts/rust-check.sh check
+   scripts/rust-serve.sh --prepare
+   ```
+
+3. Layani situs:
+
+   ```sh
+   scripts/rust-serve.sh
+   ```
+
+4. Buka <http://127.0.0.1:8080/>. Gunakan `PORT=8081 scripts/rust-serve.sh` bila port tersebut terpakai.
+
+Akun admin tidak dibuat otomatis. Tambahkan baris di tabel `admins` pada basis data Rust dengan hash bcrypt dari `password_hash` PHP; runtime memverifikasi hash `$2y$` yang sama.
+
+## Rollback ke PHP
+
+Aplikasi PHP tidak dihapus dan tetap dapat dijalankan. Skema PHP dan skema Rust terpisah: migrasi Rust tidak mengimpor data PHP, dan rollback tidak menghapus tabel Rust.
 
 1. Salin `.env.example` menjadi `.env`, lalu isi konfigurasi basis data lokal.
-2. Jalankan MySQL atau MariaDB. Buat tabel dan isi menu demo:
-
-   ```sh
-   php bin/migrate.php
-   ```
-
-3. Untuk memakai halaman admin, buat akun lokal. Perintah meminta kata sandi tanpa menampilkannya:
-
-   ```sh
-   php bin/create-admin.php nama-admin
-   ```
-
-4. Jalankan server PHP dari direktori repositori:
-
-   ```sh
-   php -S 127.0.0.1:8080 -t public
-   ```
-
-5. Buka <http://127.0.0.1:8080/>.
+2. Jalankan `php bin/migrate.php`.
+3. Buat akun lokal dengan `php bin/create-admin.php nama-admin`.
+4. Jalankan `php -S 127.0.0.1:8080 -t public`.
 
 Proyek tidak menyertakan akun admin bawaan. Gunakan nama samaran untuk pesanan demo dan jangan masukkan informasi pribadi sensitif.
 

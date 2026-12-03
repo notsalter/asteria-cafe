@@ -36,10 +36,11 @@ Make several coherent Conventional Commits within a PR when there are genuinely 
 | Guest order parity | Database validation, totals, snapshots, idempotency/concurrency, rollback and private receipts | Merged as `afa0a5e` after two independent reviews and exact-head CI; issue #6 closed; post-merge CI green |
 | Admin parity | Login/session/CSRF/throttle, queue, valid transitions, persistent menu changes | Merged as `b14e1e1` after three independent reviews and exact-head CI; issue #8 closed; post-merge CI green |
 | Browser parity | Real Rust/MySQL checkout and admin actions; keyboard/mobile/error checks | Merged as `6429775` after four independent reviews and exact-head CI; issue #10 closed; guest and admin browser journeys, both 390×844 passes and a keyboard checkout verified with screenshots |
-| Reproducible delivery | Locked install, setup/migration notes, dependency review, regression tests | Not yet verified |
-| Publication | Independent review, exact-head CI, guarded merge and default-branch readback | Not yet verified |
+| Reproducible delivery | Locked install, setup/migration notes, dependency review, regression tests | Merged setup/run scripts and notes: `scripts/rust-db.sh`, `scripts/rust-check.sh`, `scripts/rust-disposable-smoke.py`, `scripts/rust-browser-parity.py` |
+| Cutover | Rust documented as the default runtime with PHP kept as the rollback path | Made the default after all parity gates passed; PHP retained, no data migration, rollback documented |
+| Publication | Independent review, exact-head CI, guarded merge and default-branch readback | Each milestone merged by guarded squash after exact-head CI; `main` read back at `80f4409` |
 
-The table is a migration status record, not a list of completed features. The PHP path is not retired merely because Rust compiles.
+The table is a migration status record, not a list of completed features. The PHP path is not retired merely because Rust is now the default: retirement needs its own verified non-use gate.
 
 ## Baseline checks already run
 

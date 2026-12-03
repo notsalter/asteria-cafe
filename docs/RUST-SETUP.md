@@ -1,6 +1,6 @@
 # Rust foundation local database
 
-This isolated development stack supports only the first Laravel Rust foundation milestone. It leaves the existing PHP/MySQL stack and deployment configuration unchanged. It uses Oracle MySQL Community Server 8.4, not MariaDB, PostgreSQL, or SQLite. Nothing here is production data or a production deployment.
+This isolated development stack backs the default Laravel Rust runtime. It leaves the existing PHP/MySQL stack and deployment configuration unchanged. It uses Oracle MySQL Community Server 8.4, not MariaDB, PostgreSQL, or SQLite. Nothing here is production data or a production deployment.
 
 ## Requirements
 
@@ -17,6 +17,8 @@ From the repository root:
 scripts/rust-db.sh up
 scripts/rust-db.sh status
 scripts/rust-db.sh env
+scripts/rust-serve.sh --prepare
+scripts/rust-serve.sh
 ```
 
 The helper creates random credentials in `.local/mysql.env` and a backend connection file in `.local/rust.env`. Both files are mode `0600`; `.local/` is gitignored. The helper prints paths and service state only, never credential contents. Do not pass secrets through command-line arguments or print `docker compose config` output.

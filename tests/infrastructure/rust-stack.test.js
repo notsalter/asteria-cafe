@@ -333,3 +333,14 @@ test('helper rejects Compose-normalized root passwords before Docker without cha
     });
   }
 });
+
+test('the serve script keeps the runtime restricted and secrets off argv', async () => {
+  const script = await readFile(new URL('../../scripts/rust-serve.sh', import.meta.url), 'utf8');
+  for (const fragment of ['--env-file', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges', 'no-new-privileges']) {
+    assert.ok(script.includes(fragment), `serve script must include ${fragment}`);
+  }
+  assert.ok(!script.includes('--password'), 'the serve script must not pass a password on the command line');
+  assert.ok(!/echo .*MYSQL|cat .*\.env/.test(script), 'the serve script must not print credentials');
+  assert.ok(script.includes('APP_BASE_PATH=/workspace'), 'the serve script must point the app at the mounted tree');
+  assert.ok(script.includes('target=/workspace/public,readonly'), 'the page tree must be mounted read-only');
+});

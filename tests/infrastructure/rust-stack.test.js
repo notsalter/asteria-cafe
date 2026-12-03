@@ -476,8 +476,10 @@ test('the PHP runtime is retired from the repository and CI', async () => {
     assert.doesNotMatch(text, /\bphp\b|mariadb/i, `${file} must not start PHP or MariaDB`);
   }
 
-  // Any tracked file that could start PHP again: scripts, Dockerfiles,
-  // Makefiles, package.json scripts, CI providers, Procfiles, docs commands.
+  // Known ways a tracked file starts PHP again: a bare or versioned
+  // interpreter with or without a flag, an env shebang, an image base, a
+  // package script, or an embedded `<?php` tag. This is a regression gate for
+  // the forms that actually existed, not a sandbox against arbitrary code.
   const invocationPatterns = [
     /\bphp(?:\d+(?:\.\d+)?)?(?:-fpm|-cgi)?\s+-[A-Za-z]/, // php -S / php8.3 -l / php -r
     /(?:^|[\s"'`;|&(])php(?:\d+(?:\.\d+)?)?\s+(?![-=])/, // php app/index (no flag)

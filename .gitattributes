@@ -1,6 +1,7 @@
 # Keep the repository's language bar about the application itself.
 docs/** linguist-documentation
 tests/** linguist-documentation
+rust/tests/** linguist-documentation
 scripts/** linguist-documentation
 data/** linguist-data
 *.md linguist-documentation

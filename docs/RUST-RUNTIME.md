@@ -1,6 +1,6 @@
 # Laravel Rust foundation runtime
 
-This is the repository's runtime. The PHP application stays in the tree as historical reference only and is not run; this guide does not configure deployment or migrate production data.
+This is the repository's runtime. The PHP application was deleted after the retirement gate; only this runtime and its data remain. This guide does not configure deployment or migrate production data.
 
 ## Requirements
 

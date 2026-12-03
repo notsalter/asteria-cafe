@@ -10,7 +10,7 @@ This file records third-party software that Asteria Cafe bundles or uses for dev
 
 ## Laravel Rust runtime
 
-The runtime uses these crates; the retained PHP application is reference only. The license identifiers below match their pinned, published Cargo manifests:
+The runtime uses these crates; the PHP application was retired and its files deleted. The license identifiers below match their pinned, published Cargo manifests:
 
 - `laravel-rust` 0.1.3, `MIT`.
 - `axum` 0.8.9, `MIT`. Used for the JSON body extractor on the checkout handler; already present in the framework's resolved graph.

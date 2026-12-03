@@ -1,6 +1,6 @@
 # Asteria Cafe
 
-Asteria Cafe adalah situs pemesanan kafe dengan menu malam. Proyek ini dibangun dengan HTML, CSS, dan JavaScript vanilla di atas runtime Laravel Rust (beta 0.1.3) dengan MySQL 8.4. Aplikasi PHP lama tetap ada di repositori hanya sebagai rujukan historis; runtime-nya adalah Laravel Rust. Semua kode aplikasi ditulis ulang untuk repositori ini.
+Asteria Cafe adalah situs pemesanan kafe dengan menu malam. Proyek ini dibangun dengan HTML, CSS, dan JavaScript vanilla di atas runtime Laravel Rust (beta 0.1.3) dengan MySQL 8.4. Aplikasi PHP lama sudah dihapus dari repositori; runtime-nya adalah Laravel Rust. Semua kode aplikasi ditulis ulang untuk repositori ini.
 
 Situs ini ditujukan untuk tamu Indonesia. Menu dan harga dalam rupiah adalah data demonstrasi. Checkout hanya membuat pesanan demo. Situs ini tidak menagih kartu, menghubungi penyedia pembayaran, atau menyatakan pesanan sudah dibayar.
 

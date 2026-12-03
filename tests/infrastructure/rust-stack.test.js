@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir, mkdtemp, mkdir, writeFile, copyFile, chmod, rm, stat, symlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
@@ -422,24 +422,27 @@ test('the serve script refuses malformed secrets without echoing them and stays 
 });
 
 test('the PHP runtime is retired from the repository and CI', async () => {
-  for (const forbidden of ['public/api', 'bin', 'src', 'tests/backend', 'database']) {
-    assert.equal(existsSync(path.join(import.meta.dirname, '../..', forbidden)), false, `${forbidden} must be gone`);
-  }
-  const phpFiles = [];
-  const walk = async directory => {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
-      const full = path.join(directory, entry.name);
-      if (entry.isDirectory()) await walk(full);
-      else if (entry.name.endsWith('.php')) phpFiles.push(full);
-    }
-  };
-  await walk(path.join(import.meta.dirname, '../..'));
-  assert.deepEqual(phpFiles, [], 'no PHP file may remain');
+  const root = path.join(import.meta.dirname, '../..');
+  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean);
+  assert.ok(tracked.length > 30, 'git ls-files must list the repository');
+  assert.deepEqual(tracked.filter(file => file.endsWith('.php')), [], 'no tracked PHP file may remain');
 
-  const workflow = await readFile(new URL('../../.github/workflows/verify.yml', import.meta.url), 'utf8');
-  assert.doesNotMatch(workflow, /php|mariadb/i, 'CI must not start PHP or its database');
+  for (const directory of ['public/api', 'bin', 'src', 'tests/backend', 'database']) {
+    assert.equal(existsSync(path.join(root, directory)), false, `${directory} must be gone`);
+  }
+  assert.equal(existsSync(path.join(root, 'compose.yml')), false, 'the PHP compose stack must be gone');
+
+  const configuration = tracked.filter(
+    file => file.startsWith('.github/workflows/') || /^compose(\.[^/]*)?\.ya?ml$/.test(file)
+  );
+  assert.ok(configuration.length >= 3, 'workflows and compose files must be scanned');
+  for (const file of configuration) {
+    const text = await readFile(path.join(root, file), 'utf8');
+    assert.doesNotMatch(text, /\bphp\b|mariadb/i, `${file} must not start PHP or MariaDB`);
+  }
 
   const serve = await readFile(new URL('../../scripts/rust-serve.sh', import.meta.url), 'utf8');
-  assert.doesNotMatch(serve, /php/i, 'the serve script must not mention PHP');
+  assert.doesNotMatch(serve, /\bphp\b/i, 'the serve script must not mention PHP');
 });

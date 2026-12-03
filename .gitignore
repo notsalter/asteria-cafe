@@ -2,15 +2,12 @@
 .local/
 .env
 .env.*
-!.env.example
 *.local
 
 # Dependencies and generated output
 node_modules/
 /rust/target/
-/vendor/
 coverage/
-.phpunit.result.cache
 
 # Local databases and logs
 *.sqlite

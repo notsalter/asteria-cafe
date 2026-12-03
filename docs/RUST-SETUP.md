@@ -1,6 +1,6 @@
 # Rust foundation local database
 
-This isolated development stack backs the default Laravel Rust runtime. It does not use the retained PHP application or its schema. It uses Oracle MySQL Community Server 8.4, not MariaDB, PostgreSQL, or SQLite. Nothing here is production data or a production deployment.
+This isolated development stack backs the default Laravel Rust runtime. It does not use the retired PHP application or its schema. It uses Oracle MySQL Community Server 8.4, not MariaDB, PostgreSQL, or SQLite. Nothing here is production data or a production deployment.
 
 ## Requirements
 

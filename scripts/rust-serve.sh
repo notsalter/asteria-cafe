@@ -11,25 +11,33 @@ PORT="${PORT:-8080}"
 IMAGE='rust:1.99-slim@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7'
 
 usage() {
-  printf '%s\n' "Usage: scripts/rust-serve.sh [--prepare]" \
+  printf '%s\n' "Usage: scripts/rust-serve.sh [--prepare | --admin <username>]" \
     "" \
     "Serves the Rust runtime at http://127.0.0.1:${PORT} against the local MySQL" \
     "stack started by scripts/rust-db.sh." \
     "" \
     "Build the binary first with scripts/rust-check.sh check, then migrate and" \
-    "seed the database once with scripts/rust-serve.sh --prepare."
+    "seed the database once with scripts/rust-serve.sh --prepare." \
+    "Create or reset an administrator with scripts/rust-serve.sh --admin <username>;" \
+    "the password prompt runs inside the container so no credential enters this shell."
 }
 
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 
 # Parse arguments before touching the environment so --help always works.
 prepare=0
+admin_user=""
 case "${1:-}" in
   --prepare) prepare=1 ;;
+  --admin)
+    admin_user="${2:-}"
+    [[ -n "$admin_user" ]] || { usage >&2; exit 2; }
+    ;;
   --help|-h) usage; exit 0 ;;
   "") ;;
   *) usage >&2; exit 2 ;;
 esac
+[[ $# -le 2 ]] || { usage >&2; exit 2; }
 
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || fail "Run scripts/rust-db.sh up first (missing $ENV_FILE)."
 [[ "$(stat -c '%a' -- "$ENV_FILE")" == 600 ]] || fail 'The private environment file must be mode 0600.'
@@ -62,7 +70,7 @@ run_container() {
   local app_env="${APP_ENV_OVERRIDE:-production}"
   # --network=host is required: MySQL listens on loopback only (127.0.0.1:13370).
   # --env-file values are visible to the Docker daemon and in `docker inspect`.
-  docker run --rm --pull=missing \
+  docker run --rm --pull=missing ${DOCKER_TTY:-} \
     --network=host \
     --cpus=2 --memory=2g --memory-swap=2g --pids-limit=128 \
     --cap-drop=ALL --security-opt=no-new-privileges \
@@ -82,6 +90,13 @@ run_container() {
     --workdir /workspace \
     "$IMAGE" /workspace/bin/asteria-cafe-rust "$@"
 }
+
+if [[ -n "$admin_user" ]]; then
+  # The prompt needs a terminal; the database URL still arrives by --env-file.
+  DOCKER_TTY='-it'
+  APP_ENV_OVERRIDE=local run_container admin:create "$admin_user"
+  exit 0
+fi
 
 if [[ "$prepare" == 1 ]]; then
   APP_ENV_OVERRIDE=local run_container migrate

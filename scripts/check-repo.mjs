@@ -9,7 +9,7 @@ const forbidden = [
   /#ghc2|auto_20261015|p16n/,
 ];
 const ignored = new Set(['.git', 'node_modules', 'vendor']);
-const roots = ['public', 'src', 'bin', 'data', 'database', 'docs', 'tests'];
+const roots = ['public', 'src', 'bin', 'data', 'database', 'docs', 'tests', 'scripts', '.github'];
 const textExtensions = new Set(['.css', '.html', '.js', '.json', '.md', '.mjs', '.php', '.sql', '.yml', '.yaml', '.txt']);
 
 async function walk(directory) {
@@ -31,7 +31,10 @@ for (const root of roots) {
   }
 }
 const violations = [];
+// The scanner defines the forbidden patterns, so it cannot contain them literally.
+const selfPath = 'scripts/check-repo.mjs';
 for (const file of files) {
+  if (file === selfPath) continue;
   const dot = file.lastIndexOf('.');
   if (dot < 0 || !textExtensions.has(file.slice(dot))) continue;
   const content = await readFile(file, 'utf8');

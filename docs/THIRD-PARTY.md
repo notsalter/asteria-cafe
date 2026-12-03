@@ -5,13 +5,13 @@ This file records third-party software that Asteria Cafe bundles or uses for dev
 ## Runtime
 
 - Bootstrap 5.3.3 CSS, MIT License. The project uses the distribution CSS only and keeps the license notice with the vendored file.
-- PHP PDO and the MySQL driver, PHP License 3.01. These are provided by the PHP runtime and are not copied into this repository.
+- PHP PDO and the MySQL driver, PHP License 3.01. Only relevant to the retained PHP reference sources; the runtime no longer uses PHP.
 - Oracle MySQL Community Server 8.4, GPLv2 with the additional permissions and component notices in [Oracle's licensing manual](https://downloads.mysql.com/docs/licenses/mysqld-8.4-gpl-en.pdf). It is an external local database server, not copied into this repository.
 - phpMyAdmin 5.2, [GNU General Public License version 2](https://www.phpmyadmin.net/license/). It is a separate, private administration service, not a guest application dependency or a vendored application asset.
 
-## Opt-in Rust foundation
+## Laravel Rust runtime
 
-The Laravel Rust runtime uses these crates; the retained PHP application is reference only. the license identifiers below match their pinned, published Cargo manifests:
+The runtime uses these crates; the retained PHP application is reference only. The license identifiers below match their pinned, published Cargo manifests:
 
 - `laravel-rust` 0.1.3, `MIT`.
 - `axum` 0.8.9, `MIT`. Used for the JSON body extractor on the checkout handler; already present in the framework's resolved graph.

@@ -30,4 +30,4 @@ This is a workflow/parity analysis, not a full historical security audit or reme
 
 ## Gradual implementation
 
-The [migration tracker](RUST-MIGRATION.md) owns the sequential PR plan. Foundation issue #4 introduces only the parallel framework/MySQL health and menu slice with private phpMyAdmin tooling. Guest checkout/receipt, admin parity and final integration/cutover are separate milestones. The working PHP app remains available until parity is verified; no production deployment or data migration is part of these changes.
+The [migration tracker](RUST-MIGRATION.md) owns the sequential PR plan. Foundation issue #4 introduces only the parallel framework/MySQL health and menu slice with private phpMyAdmin tooling. Guest checkout/receipt, admin parity and final integration/cutover are separate milestones. The PHP app remained available until parity was verified and is now retained as reference only; no production deployment or data migration is part of these changes.

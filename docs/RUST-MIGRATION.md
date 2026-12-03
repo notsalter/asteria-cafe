@@ -2,7 +2,7 @@
 
 ## Decision
 
-The December 1, 2026 rewrite targets the official Laravel Rust framework, not PHP Laravel with a separate Rust service. Version 0.1.3 is the initial pinned beta. The existing PHP application remains available during the transition; no production cutover or deployment is authorized.
+The December 1, 2026 rewrite targets the official Laravel Rust framework, not PHP Laravel with a separate Rust service. Version 0.1.3 is the initial pinned beta. The owner approved the cutover on 2026-12-03: Laravel Rust is the runtime, no PHP rollback path is supported, and the PHP files remain as reference until a separately verified retirement gate. No production deployment or data migration is authorized.
 
 Source reference: `JuliaDinda21/Chill-Cafe-Website`, freshly cloned at `63bb1ca12a45893ae0d8bb78b057dd79388b36bf`. The clone has no checked-out working files and is used for static research only. Asteria's clean baseline is `8e6389f7945781c47daa03f0714968f89243099b`.
 
@@ -20,7 +20,7 @@ Source reference: `JuliaDinda21/Chill-Cafe-Website`, freshly cloned at `63bb1ca1
 
 Issue #3 stays open as the migration tracker. The owner explicitly requested multiple PRs for a gradual migration, not one giant PR or one commit for the whole rewrite.
 
-1. **Foundation (issue #4):** safe source/parity analysis, pinned Laravel Rust runtime, MySQL migration/seed, health and read-only menu endpoints, private phpMyAdmin setup, targeted real tests/CI. Leave PHP as the default. This is the current implementation boundary.
+1. **Foundation (issue #4):** safe source/parity analysis, pinned Laravel Rust runtime, MySQL migration/seed, health and read-only menu endpoints, private phpMyAdmin setup, targeted real tests/CI. Leave PHP as the default at that point; this milestone was the implementation boundary until the cutover.
 2. **Guest ordering:** server-validated transactional checkout, canonical prices/tax, immutable snapshots, idempotent retries/concurrency/rollback and private header-authorized receipts. Create its own issue/branch/PR after foundation lands. Keep unported PHP/admin paths available and document which runtime the guest journey uses.
 3. **Admin:** parity for protected login/session/CSRF/throttle, order queue and allowlisted status transitions, persistent menu edits. Create its own issue/branch/PR after the guest milestone lands; preserve the existing authorization boundary.
 4. **Integration and cutover:** full real MySQL/browser/security parity and reproducible setup, then make Rust the documented default only after all gates pass. The owner approved the cutover without a PHP rollback path; the PHP files remain in the tree as historical reference and deletion still requires a separately verified non-use/retirement gate. No production deployment or data migration is implied.
@@ -37,7 +37,7 @@ Make several coherent Conventional Commits within a PR when there are genuinely 
 | Admin parity | Login/session/CSRF/throttle, queue, valid transitions, persistent menu changes | Merged as `b14e1e1` after three independent reviews and exact-head CI; issue #8 closed; post-merge CI green |
 | Browser parity | Real Rust/MySQL checkout and admin actions; keyboard/mobile/error checks | Merged as `6429775` after four independent reviews and exact-head CI; issue #10 closed; guest and admin browser journeys, both 390×844 passes and a keyboard checkout verified with screenshots |
 | Reproducible delivery | Locked install, setup/migration notes, dependency review, regression tests | Merged setup/run scripts and notes: `scripts/rust-db.sh`, `scripts/rust-check.sh`, `scripts/rust-disposable-smoke.py`, `scripts/rust-browser-parity.py` |
-| Cutover | Rust documented as the default runtime | Made the default after all parity gates passed and the owner approved it without a PHP rollback path; PHP files retained as reference, no data migration |
+| Cutover | Rust documented as the default runtime | Prepared in PR #14 after all parity gates passed and the owner approved it without a PHP rollback path; effective on merge. PHP files retained as reference, no data migration |
 | Publication | Independent review, exact-head CI, guarded merge and default-branch readback | Every earlier milestone merged by guarded squash after exact-head CI and read back on `main`; this cutover row is updated to its merge commit once PR #14 lands |
 
 The table is a migration status record, not a list of completed features. The PHP path is not retired merely because Rust is now the default: retirement needs its own verified non-use gate.
@@ -103,7 +103,8 @@ The parallel runtime remains a health/read-only-menu slice, not a completed chec
 - [Rewrite goal](RUST-MIGRATION-GOAL.md): acceptance criteria, limits and stop rules.
 - [Original workflow analysis](SOURCE-ANALYSIS.md): evidence, parity boundaries and excluded unsafe behavior.
 - [Existing architecture](ARCHITECTURE.md): baseline API and persistence contracts.
-- [Existing setup](SETUP.md): retained PHP demo instructions until Rust setup is verified.
+- [Historical PHP setup](SETUP.md): the retired runtime's instructions, kept for reference.
+- [Rust runtime](RUST-RUNTIME.md): the current runtime's setup, parity evidence and limits.
 
 ## Beta risk
 

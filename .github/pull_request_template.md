@@ -6,7 +6,7 @@
 
 - [ ] `npm test`
 - [ ] `npm run check`
-- [ ] PHP syntax checks for changed files
+- [ ] `npm test`, `npm run check` and, for runtime changes, the Rust checks
 - [ ] Disposable MySQL smoke when applicable
 - [ ] Keyboard and responsive browser smoke when UI changed
 

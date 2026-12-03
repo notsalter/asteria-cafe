@@ -45,6 +45,16 @@ if LC_ALL=C grep -q '[^ -~[:space:]]' "$ENV_FILE"; then
 fi
 grep -q '^DATABASE_URL=' "$ENV_FILE" || fail 'The private environment file has no DATABASE_URL; regenerate it with scripts/rust-db.sh up.'
 
+# Docker's kvfile reader rejects an over-long line with an error that names the
+# file, and it is the client that parses it; keep every line short so this guard
+# decides, not the Docker parser.
+if ! awk 'length($0) > 4096 { exit 1 }' "$ENV_FILE"; then
+  fail 'The private environment file has an over-long line; regenerate it with scripts/rust-db.sh up.'
+fi
+if [[ "$(wc -c <"$ENV_FILE")" -gt 65536 ]]; then
+  fail 'The private environment file is too large; regenerate it with scripts/rust-db.sh up.'
+fi
+
 [[ -f "$BINARY" && ! -L "$BINARY" ]] || fail 'Build the binary first: scripts/rust-check.sh check'
 command -v docker >/dev/null 2>&1 || fail 'Docker is required to serve the runtime.'
 

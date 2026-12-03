@@ -61,10 +61,16 @@ Situs tidak membutuhkan framework frontend, ORM, kredensial pembayaran, atau dat
 Akun admin tidak dibuat otomatis. Buat hash lalu masukkan barisnya lewat phpMyAdmin (<http://127.0.0.1:18085/>) ke tabel `admins`:
 
 ```sh
-php -r 'echo password_hash(trim(fgets(STDIN)), PASSWORD_DEFAULT), "\n";'
+php -r 'echo password_hash(trim(fgets(STDIN)), PASSWORD_BCRYPT), "\n";'
 ```
 
-Runtime memverifikasi hash `$2y$` yang dihasilkan perintah itu.
+Masuk ke phpMyAdmin di <http://127.0.0.1:18085/> memakai kredensial aplikasi dari `.local/mysql.env`, lalu jalankan (ganti `<hash>` dengan keluaran perintah di atas):
+
+```sql
+INSERT INTO admins (username, password_hash) VALUES ('admin', '<hash>');
+```
+
+Runtime memverifikasi hash `$2y$` yang dihasilkan perintah itu; kolom `id` terisi otomatis.
 
 Proyek tidak menyertakan akun admin bawaan. Gunakan nama samaran untuk pesanan demo dan jangan masukkan informasi pribadi sensitif.
 

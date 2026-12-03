@@ -2,7 +2,7 @@
   "name": "asteria-cafe",
   "version": "0.1.0",
   "private": true,
-  "description": "A warm, late-night cafe ordering site built with HTML, CSS, vanilla JavaScript, PHP and MySQL.",
+  "description": "A warm, late-night cafe ordering site built with HTML, CSS, vanilla JavaScript, Laravel Rust and MySQL.",
   "type": "module",
   "scripts": {
     "test": "node --test tests",

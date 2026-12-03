@@ -362,10 +362,23 @@ test('the serve script refuses malformed secrets without echoing them and stays 
     assert.equal(help.status, 0, '--help must work without a private environment file');
     assert.match(help.stdout, /scripts\/rust-serve\.sh/);
 
-    await writeFile(path.join(local, 'rust.env'), '=TOPSECRET123\n', { mode: 0o600 });
-    const malformed = serve();
-    assert.equal(malformed.status, 1, 'a malformed environment file must be refused');
-    assert.doesNotMatch(`${malformed.stdout}${malformed.stderr}`, /TOPSECRET/, 'the refusal must not echo the file');
+    const malformedFiles = {
+      'missing name': '=TOPSECRET123\n',
+      'byte order mark': '\ufeffDATABASE_URL=mysql://u:TOPSECRET@h/db\n',
+      'carriage return key': 'DATABASE_URL\r=mysql://u:TOPSECRET@h/db\n',
+      'control byte': 'DATABASE_URL=mysql://u:\u0001TOPSECRET@h/db\n',
+      'over-long line': `DATABASE_URL=mysql://u:${'a'.repeat(5000)}TOPSECRET@h/db\n`,
+    };
+    for (const [name, body] of Object.entries(malformedFiles)) {
+      await writeFile(path.join(local, 'rust.env'), body, { mode: 0o600 });
+      const malformed = serve();
+      assert.equal(malformed.status, 1, `${name} must be refused`);
+      assert.doesNotMatch(
+        `${malformed.stdout}${malformed.stderr}`,
+        /TOPSECRET/,
+        `${name} must not be echoed`,
+      );
+    }
 
     await writeFile(path.join(local, 'rust.env'), 'DATABASE_URL=mysql://u:p@127.0.0.1:13370/db\n', { mode: 0o600 });
     const served = serve();
@@ -374,10 +387,26 @@ test('the serve script refuses malformed secrets without echoing them and stays 
     assert.ok(argv.split('\n').includes('--read-only'), 'the container must be read-only');
     assert.ok(argv.split('\n').includes('--cap-drop=ALL'), 'all capabilities must be dropped');
     assert.ok(argv.split('\n').includes('--security-opt=no-new-privileges'));
-    for (const forbidden of ['--privileged', '--cap-add', '--device', '--pid=host', 'docker.sock', '--read-only=false']) {
+    for (const forbidden of [
+      '--privileged',
+      '--cap-add',
+      '--device',
+      '--pid=host',
+      'docker.sock',
+      '--read-only=false',
+      '--volume',
+    ]) {
       assert.ok(!argv.includes(forbidden), `the serve container must not use ${forbidden}`);
     }
-    for (const line of argv.split('\n').filter(value => value.startsWith('type=bind'))) {
+    const flags = argv.split('\n');
+    assert.ok(!flags.some(flag => flag === '-v' || flag.startsWith('-v ')), 'no short volume flag');
+    assert.ok(!flags.some(flag => flag.startsWith('-v=')), 'no short volume flag');
+    assert.ok(flags.some(flag => flag.startsWith('/tmp:') && flag.includes('noexec')), 'tmpfs must be noexec');
+    assert.ok(flags.includes('--memory=2g') && flags.includes('--memory-swap=2g'), 'memory limits must be bounded');
+    assert.ok(flags.includes('--pids-limit=128'), 'pids must be limited');
+    const mounts = flags.filter(value => value.startsWith('type=bind'));
+    assert.equal(mounts.length, 3, 'exactly the three expected bind mounts');
+    for (const line of mounts) {
       assert.match(line, /,readonly$/, `every bind mount must be read-only: ${line}`);
     }
     assert.ok(argv.includes('APP_ENV=production'), 'serving must run as production');

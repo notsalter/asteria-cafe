@@ -103,7 +103,7 @@ run_container() {
     --env APP_ENV="$app_env" \
     --env APP_DEBUG=false \
     --env APP_BASE_PATH=/workspace \
-    --env APP_URL="http://127.0.0.1:$PORT" \
+    --env APP_URL="${APP_URL_OVERRIDE:-http://127.0.0.1:$PORT}" \
     --env SERVER_HOST=127.0.0.1 \
     --env SERVER_PORT="$PORT" \
     --mount "type=bind,source=$ROOT/public,target=/workspace/public,readonly" \

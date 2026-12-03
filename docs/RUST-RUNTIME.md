@@ -71,7 +71,7 @@ scripts/rust-serve.sh --prepare
 scripts/rust-serve.sh          # http://127.0.0.1:8080, or PORT=8081 …
 ```
 
-`scripts/rust-serve.sh` runs the built binary in the same restricted container as the checks: read-only root, dropped capabilities, `no-new-privileges`, the private environment file passed with `--env-file`, and the page tree mounted read-only. It never prints credentials.
+`scripts/rust-serve.sh` runs the built binary in the same restricted container as the checks: read-only root, dropped capabilities, `no-new-privileges`, the private environment file passed with `--env-file`, and the page tree mounted read-only. It never prints credentials. When the runtime sits behind a reverse proxy or a tunnel that terminates TLS, pass the public origin with `APP_URL_OVERRIDE` (for example `APP_URL_OVERRIDE=https://host:port scripts/rust-serve.sh`); the runtime rejects a `Host` header that does not match its configured origin with a 400.
 
 The local database volume is persistent across `scripts/rust-db.sh down` and `up`; do not remove it to reset a test. This foundation smoke is for the disposable project-local database, never production.
 

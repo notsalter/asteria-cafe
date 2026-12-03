@@ -493,8 +493,9 @@ test('the PHP runtime is retired from the repository and CI', async () => {
   ];
   // A PHP source file without a .php extension is still source.
   const phpOpenTag = /<\?php\b/;
-  // These two files are historical logs and may quote retired commands; every
-  // other tracked file must be free of them.
+  // Exemptions: two historical logs that quote retired commands, the gate's own
+  // source (it names the patterns it forbids) and the smoke test that asserts
+  // `<?php` is never served. Every other tracked file must be free of them.
   const historical = new Set([
     'docs/RUST-MIGRATION.md',
     'docs/GOAL.md',

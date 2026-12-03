@@ -52,6 +52,12 @@ fn read_private_password(path: &Path) -> laravel::Result<String> {
             std::io::Error::other("the password file must be a regular file"),
         ));
     }
+    if metadata.len() > 4096 {
+        return Err(laravel::Error::new(
+            422,
+            std::io::Error::other("the password file must be at most 4 KiB"),
+        ));
+    }
     if metadata.permissions().mode() & 0o077 != 0 {
         return Err(laravel::Error::new(
             422,

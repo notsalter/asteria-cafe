@@ -60,10 +60,10 @@ Situs tidak membutuhkan framework frontend, ORM, kredensial pembayaran, atau dat
 Akun admin tidak dibuat otomatis. Buat atau ganti kata sandi admin dengan perintah bawaan runtime (kata sandi diminta tanpa ditampilkan):
 
 ```sh
-scripts/rust-check.sh check
-set -a; . .local/rust.env; set +a
-.local/rust-target/debug/asteria-cafe-rust admin:create admin
+scripts/rust-serve.sh --admin admin
 ```
+
+Perintah berjalan di dalam container dengan `--env-file`, jadi URL database tidak masuk ke shell Anda. Nama pengguna 3-80 karakter (`A-Z`, `a-z`, `0-9`, `_`, `.`, `-`), kata sandi 12-72 byte. Nama yang sudah ada akan diperbarui.
 
 Perintah itu menyimpan hash bcrypt ke tabel `admins`. Tabel dapat diperiksa lewat phpMyAdmin di <http://127.0.0.1:18085/> dengan kredensial aplikasi dari `.local/mysql.env`.
 

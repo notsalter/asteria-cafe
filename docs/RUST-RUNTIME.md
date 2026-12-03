@@ -77,21 +77,17 @@ The local database volume is persistent across `scripts/rust-db.sh down` and `up
 
 ## Run the foundation server manually
 
-After `check` and `scripts/rust-db.sh up`, load the private connection file without printing it, apply the migration and seed, then launch the server:
+After `check` and `scripts/rust-db.sh up`, apply the migration and seed, then launch the server:
 
 ```sh
-set -a
-. .local/rust.env
-set +a
-
-APP_ENV=local .local/rust-target/debug/asteria-cafe-rust migrate
-APP_ENV=local .local/rust-target/debug/asteria-cafe-rust db:seed
-APP_ENV=local SERVER_HOST=127.0.0.1 SERVER_PORT=8081 \
-  .local/rust-target/debug/asteria-cafe-rust
+scripts/rust-serve.sh --prepare     # migrate and seed once
+PORT=8081 scripts/rust-serve.sh     # serve
 ```
+
+Administrator provisioning is native too. `scripts/rust-serve.sh --admin <username>` runs `admin:create` inside the same restricted container with the password prompt attached to your terminal; the database URL arrives by `--env-file` and never enters your shell. The command enforces 3-80 characters of `A-Z a-z 0-9 _ . -` for the user name and 12-72 bytes for the password, exits non-zero when either is refused, and upserts an existing user name. A password reset does not sign out sessions that are already open, so sign that admin out after resetting. If you must run the binary directly, scope the connection string to that single command instead of exporting it; sourcing `.local/rust.env` into an interactive shell leaves `DATABASE_URL`, including the database password, in the environment of every later command. `scripts/rust-serve.sh` and `scripts/rust-serve.sh --admin` already pass the file safely.
 
 Then use `http://127.0.0.1:8081/up` and `http://127.0.0.1:8081/api/menu.php`. Stop the server with Ctrl-C. Rust is the runtime; this manual path is for debugging and does not imply a deployment.
 
 ## GitHub Actions
 
-`.github/workflows/rust.yml` is additive and runs on pushes and pull requests targeting `main`; `.github/workflows/verify.yml` is unchanged. The Rust job has only `contents: read`, checks out with a full action commit SHA, runs the same wrapper checks, then starts a disposable official MySQL 8.4 container pinned to index digest `sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00`. It creates per-run 256-bit random database/root passwords in mode-0600 ignored files, exercises the same process smoke against an `asteria_test_ci` database, and removes only its own container and credentials on exit. No repository secrets or production credentials are used.
+`.github/workflows/rust.yml` is additive and runs on pushes and pull requests targeting `main`; `.github/workflows/verify.yml` runs the repository and JavaScript checks only, with no database service since the PHP harness was retired. The Rust job has only `contents: read`, checks out with a full action commit SHA, runs the same wrapper checks, then starts a disposable official MySQL 8.4 container pinned to index digest `sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00`. It creates per-run 256-bit random database/root passwords in mode-0600 ignored files, exercises the same process smoke against an `asteria_test_ci` database, and removes only its own container and credentials on exit. No repository secrets or production credentials are used.

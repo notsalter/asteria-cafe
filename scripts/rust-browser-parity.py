@@ -14,6 +14,8 @@ import os
 from pathlib import Path
 import secrets
 import socket
+import signal
+import stat
 import subprocess
 import sys
 import time
@@ -57,6 +59,8 @@ def free_port() -> int:
 def main() -> int:
     if LOCAL.is_symlink() or not LOCAL.is_dir():
         raise SystemExit("private .local directory missing or unsafe")
+    if stat.S_IMODE(LOCAL.stat().st_mode) & 0o077:
+        raise SystemExit("private .local permissions are not 0700-or-stricter")
     if not BINARY.is_file() or BINARY.is_symlink():
         raise SystemExit("build the debug binary first with scripts/rust-check.sh check")
 
@@ -76,12 +80,19 @@ def main() -> int:
     app_port = free_port()
     env = os.environ | {
         "APP_ENV": "test",
+        "APP_DEBUG": "false",
         "APP_BASE_PATH": str(REPO),
         "APP_URL": f"http://127.0.0.1:{app_port}",
         "SERVER_HOST": "127.0.0.1",
         "SERVER_PORT": str(app_port),
         "DATABASE_URL": f"mysql://{user}:{app_password}@127.0.0.1:{mysql_port}/{database}",
     }
+
+    def _terminate(*_args: object) -> None:
+        raise SystemExit(143)
+
+    for _signal in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(_signal, _terminate)
 
     try:
         write_private(
@@ -152,16 +163,18 @@ def main() -> int:
             [
                 "docker",
                 "exec",
+                "--env",
+                "MYSQL_PWD",
                 container_id,
                 "mysql",
                 "--user=root",
-                f"--password={root_password}",
                 database,
                 "-e",
                 f"INSERT INTO admins (username, password_hash) VALUES ('{admin_user}', '{admin_hash}')"
                 " ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash)",
             ],
             check=False,
+            env=os.environ | {"MYSQL_PWD": root_password},
         )
         if seeded.returncode:
             raise RuntimeError("seeding the browser admin failed")
@@ -187,10 +200,13 @@ def main() -> int:
         else:
             raise RuntimeError("application did not answer /api/menu.php in time")
 
-        SCREENSHOTS.mkdir(mode=0o700, exist_ok=True)
+        run_shots = SCREENSHOTS / f"run-{suffix}"
+        run_shots.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for stale in run_shots.glob("*.png"):
+            stale.unlink()
         browser_env = os.environ | {
             "ASTERIA_BASE_URL": base,
-            "SCREENSHOT_DIR": str(SCREENSHOTS),
+            "SCREENSHOT_DIR": str(run_shots),
             "ASTERIA_ADMIN_USER": admin_user,
             "ASTERIA_ADMIN_PASSWORD": admin_secret,
         }
@@ -208,13 +224,16 @@ def main() -> int:
             output = browser.stdout
             for value in (app_password, root_password, f"mysql://{user}:{app_password}@127.0.0.1:{mysql_port}/{database}"):
                 output = output.replace(value, "[REDACTED]")
+            errors = browser.stderr
+            for value in (app_password, root_password, admin_secret):
+                errors = errors.replace(value, "[REDACTED]")
             if browser.returncode:
-                raise RuntimeError(f"{label} browser journey failed ({browser.returncode})\n{output}\n{browser.stderr[:800]}")
+                raise RuntimeError(f"{label} browser journey failed ({browser.returncode})\n{output}\n{errors[:800]}")
             results[label] = json.loads(output) if output.strip().startswith("{") else output.strip()
 
         summary = {
             "browser_results": results,
-            "screenshots": sorted(path.name for path in SCREENSHOTS.glob("*.png")),
+            "screenshots": sorted(path.name for path in run_shots.glob("*.png")),
             "base_url": base,
         }
     finally:

@@ -14,6 +14,8 @@ import os
 from pathlib import Path
 import secrets
 import socket
+import signal
+import stat
 import subprocess
 import sys
 import time
@@ -61,6 +63,12 @@ def main() -> int:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
 
+    def _terminate(*_args: object) -> None:
+        raise SystemExit(143)
+
+    for _signal in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(_signal, _terminate)
+
     try:
         write_private(
             mysql_env,
@@ -78,6 +86,8 @@ def main() -> int:
             rust_env,
             f"APP_ENV=test\nDATABASE_URL=mysql://{user}:{app_password}@127.0.0.1:{port}/{database}\n",
         )
+        mysql_mode = format(stat.S_IMODE(mysql_env.stat().st_mode), "03o")
+        rust_mode = format(stat.S_IMODE(rust_env.stat().st_mode), "03o")
 
         started = run(
             [
@@ -164,7 +174,7 @@ def main() -> int:
                 raise RuntimeError(f"private smoke env file remains: {path.name}")
         summary["container_removed"] = True
         summary["private_env_files_removed"] = True
-        summary["private_env_modes"] = ["0600", "0600"]
+        summary["private_env_modes"] = [mysql_mode, rust_mode]
 
     print(json.dumps(summary, indent=2))
     return 0

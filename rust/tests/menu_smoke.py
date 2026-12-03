@@ -965,6 +965,25 @@ class MenuSmoke(unittest.TestCase):
         assert "javascript" in headers.get("Content-Type", ""), headers.get("Content-Type")
         assert b"addEventListener" in body or b"function" in body, "the served script must look like code"
 
+        # Non-canonical paths must never fall through to the static server,
+        # where public/api/*.php would be served as source.
+        for path in (
+            "/api//menu.php",
+            "/api/./menu.php",
+            "/api/menu.php%2f",
+            "/api/orders.php%2f",
+            "/api/session.php%2f",
+            "/api/auth.php%2f",
+            "//menu.html",
+            "/.env",
+        ):
+            with self.subTest(path=path):
+                status, _, body = http_request(self.base + path)
+                assert status == 404, f"{path} must not fall through to a file, saw {status}"
+                lowered = body.lower()
+                assert b"<?php" not in lowered, f"{path} must not expose PHP source"
+                assert b"database_url" not in lowered, f"{path} must not expose a secret"
+
         for path in ("/nope.html", "/assets/", "/assets"):
             with self.subTest(path=path):
                 status, _, body = http_request(self.base + path)

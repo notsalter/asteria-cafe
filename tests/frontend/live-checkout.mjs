@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 // Run only against an isolated, seeded local test database.
 const base=process.env.ASTERIA_BASE_URL;
-assert.ok(base,'Set ASTERIA_BASE_URL to the local PHP server backed by the isolated test database.');
+assert.ok(base,'Set ASTERIA_BASE_URL to the loopback test server (PHP or the Rust runtime) backed by the isolated test database.');
 const url=new URL(base);
 assert.ok(['127.0.0.1','localhost','[::1]'].includes(url.hostname),'Live checkout evidence must use a loopback test server.');
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');

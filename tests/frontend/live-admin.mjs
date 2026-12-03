@@ -8,11 +8,12 @@ assert.ok(user && secret, 'Set ASTERIA_ADMIN_USER and ASTERIA_ADMIN_PASSWORD.');
 const url = new URL(base);
 assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname), 'Admin evidence must use a loopback test server.');
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const browser = await chromium.launch({ headless: true });
 const shots = process.env.SCREENSHOT_DIR;
 const { mkdir } = await import('node:fs/promises');
 if (shots) await mkdir(shots, { recursive: true });
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const browser = await chromium.launch({ headless: true });
 
 function collectErrors(page) {
   const errors = [];
@@ -90,7 +91,8 @@ try {
   const nextPrice = item.price + 1000;
   await page.getByLabel(`Harga demo ${item.name}`).fill(String(nextPrice));
   const availability = page.getByLabel(`Tersedia ${item.name}`);
-  if (await availability.isChecked()) await availability.uncheck();
+  await availability.uncheck();
+  assert.equal(await availability.isChecked(), false, 'the availability toggle must take effect');
   await page.getByRole('button', { name: `Simpan menu ${item.name}` }).click();
   await page.getByText(`Menu ${item.name} diperbarui.`).waitFor();
   await page.reload();
@@ -116,7 +118,6 @@ try {
   // The same journey, narrowed to a phone viewport, must fit without sideways scroll.
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const phoneErrors = collectErrors(phone);
-  const phoneState = await session(phone);
   await phone.goto(new URL('admin.html', base + '/').href);
   await phone.getByLabel('Nama pengguna').fill(user);
   await phone.getByLabel('Kata sandi', { exact: true }).fill(secret);
@@ -128,11 +129,21 @@ try {
   evidence.mobile_admin_overflow = overflow;
   assert.deepEqual(phoneErrors, []);
   await phone.close();
-  assert.ok(phoneState.csrf_token);
 
   // Keyboard-only checkout: reach the fields with Tab, submit with Enter.
   const keyboard = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const keyboardErrors = collectErrors(keyboard);
+  const guestPhone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const guestPhoneErrors = collectErrors(guestPhone);
+  await guestPhone.goto(new URL('menu.html', base + '/').href);
+  await guestPhone.getByRole('heading', { level: 1 }).waitFor();
+  const guestOverflow = await guestPhone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(guestOverflow <= 1, `the mobile guest menu must not scroll sideways, saw ${guestOverflow}px`);
+  if (shots) await guestPhone.screenshot({ path: `${shots}/live-menu-mobile.png`, fullPage: true });
+  evidence.mobile_guest_overflow = guestOverflow;
+  assert.deepEqual(guestPhoneErrors, []);
+  await guestPhone.close();
+
   const keyboardMenu = await (await api(keyboard, 'api/menu.php')).json();
   const keyboardItem = keyboardMenu.items.find(row => row.available);
   assert.ok(keyboardItem, 'a keyboard checkout needs one available item');
@@ -159,6 +170,15 @@ try {
   await keyboard.keyboard.press('Enter');
   await keyboard.waitForURL('**/receipt.html', { timeout: 15000 });
   await keyboard.getByText('Status terbaru dimuat dari server.').waitFor();
+  await keyboard.getByText('Pesanan keyboard', { exact: false }).waitFor();
+  const receiptTotal = await keyboard.locator('body').innerText();
+  const expected = keyboardMenu.items.find(row => row.id === keyboardItem.id).price;
+  const withTax = expected + Math.round(expected / 10);
+  const formattedTotal = new Intl.NumberFormat('id-ID').format(withTax);
+  assert.ok(
+    receiptTotal.includes(formattedTotal),
+    `the receipt must show the server total ${formattedTotal}`,
+  );
   if (shots) await keyboard.screenshot({ path: `${shots}/live-keyboard-receipt.png`, fullPage: true });
   evidence.keyboard_checkout = true;
   assert.deepEqual(keyboardErrors, []);

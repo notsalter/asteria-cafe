@@ -5,13 +5,14 @@ This is an opt-in development runtime for the first Rust foundation milestone. T
 ## Requirements
 
 - Linux with Docker Engine and Docker Compose v2.
+- Node.js 20 or newer with the repository's Playwright dev dependency and its Chromium build, which only the browser-parity script needs.
 - Host Python 3 for safely staging the MySQL client library archive during smoke; no third-party Python packages are required.
 - Network access for the first Rust check so Cargo and rustup can retrieve locked crate sources and the pinned Rust 1.99.1 components.
 - The project files `rust/`, `data/menu.json`, and the committed `rust/Cargo.lock`.
 
 The wrapper uses the official multi-architecture `rust:1.99-slim` image pinned to index digest `sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7`. It verifies compiler 1.99.1, installs rustfmt and Clippy inside the restricted container, and keeps Cargo/Rustup caches and build output under ignored `.local/`. The process smoke uses official Python 3.14 on Debian 13, pinned to index digest `sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604`, so the executable runs against the same Debian release as the Rust toolchain image. Docker selects the matching architecture manifest.
 
-The Rust build container is limited to two CPUs and 6 GiB of memory, drops all capabilities, enables `no-new-privileges`, has a read-only root filesystem, and runs as the calling host UID/GID. It mounts the Rust source read-only, only `data/menu.json` read-only, and private cache/output directories. It does not mount the repository root, `.git`, local credentials, or the Docker socket. The smoke container is similarly restricted and sees only a temporary private copy of the smoke script, binary, menu seed, and the exact supplied private environment file. Its host network access is needed for the existing loopback-only MySQL endpoint.
+The Rust build container is limited to two CPUs and 6 GiB of memory, drops all capabilities, enables `no-new-privileges`, has a read-only root filesystem, and runs as the calling host UID/GID. It mounts the Rust source read-only, only `data/menu.json` read-only, and private cache/output directories. It does not mount the repository root, `.git`, local credentials, or the Docker socket. The smoke container is similarly restricted and sees only a temporary private copy of the smoke script, binary, menu seed, the public pages, the staged MySQL client and the exact supplied private environment file. Its host network access is needed for the existing loopback-only MySQL endpoint.
 
 ## Build and test
 
@@ -51,13 +52,13 @@ Admin login is `POST /api/auth.php` with `username` and `password`; it verifies 
 
 ## Pages and browser parity
 
-Set `APP_BASE_PATH` to the repository root and the runtime serves the existing pages (`/`, `/menu.html`, `/cart.html`, `/receipt.html`, `/admin.html`, `/assets/...`) from `public/` on the same origin as `/api/*`, so the unchanged frontend runs against Rust without a proxy. `scripts/rust-disposable-smoke.py` runs the process smoke against disposable MySQL, and `scripts/rust-browser-parity.py` migrates a disposable database, serves the real pages and drives Chromium through menu → cart → checkout → receipt, writing screenshots under the private `.local/browser-parity` directory. Screenshots are evidence artifacts, not a human visual sign-off.
+Set `APP_BASE_PATH` to the repository root and the runtime serves the existing pages (`/`, `/menu.html`, `/cart.html`, `/receipt.html`, `/admin.html`, `/assets/...`) from `public/` on the same origin as `/api/*`, so the unchanged frontend runs against Rust without a proxy. Only canonical request paths are served: a doubled slash, `/./`, a percent-encoded separator or a dotfile segment is refused before the static fallback, so `public/api/*.php` is never served as source, and the runtime refuses to start when `public` contains a symlink. `scripts/rust-disposable-smoke.py` runs the process smoke against disposable MySQL, and `scripts/rust-browser-parity.py` migrates a disposable database, serves the real pages and drives Chromium through menu → cart → checkout → receipt, writing screenshots under the private `.local/browser-parity` directory. Screenshots are evidence artifacts, not a human visual sign-off.
 
 ## Parity status
 
 Verified against the retained PHP contract on the Rust runtime: menu payload and ordering; guest checkout validation, server pricing, 10% tax rounding, immutable snapshots, idempotent replay, conflicting reuse (409), race recovery, rollback and unavailable-database refusal; private receipts with the token-before-id ordering; CSRF on every non-GET request; admin login against existing bcrypt hashes, throttling, rotation, sliding expiry and logout; the admin queue with the allowlisted transitions; menu price/availability edits; and the pages themselves served from the same origin.
 
-Browser evidence: `scripts/rust-browser-parity.py` drives Chromium through the guest journey and the admin journey (guest denial, login, queue, one transition, a refused transition, a menu edit that survives reload, logout revocation), at 390×844 with zero horizontal overflow, plus a keyboard-only checkout ending on the receipt page. Screenshots land in `.local/browser-parity`.
+Browser evidence: `scripts/rust-browser-parity.py` drives Chromium through the guest journey and the admin journey (guest denial, login, queue, one transition, a refused transition, a menu edit that survives reload, logout revocation), on both the guest menu page and the admin page at 390×844 with zero horizontal overflow, plus a keyboard-driven cart form (the menu item is added by click) that submits with Enter and ends on a receipt whose customer, line and server total are asserted. Screenshots land in `.local/browser-parity`.
 
 Not proven here, and honestly recorded: a human visual comparison of the pages (screenshots are artifacts, not sign-off), the cutover itself (PHP remains the default and the decision belongs to the owner), and any deployment or production data migration, which are out of scope.
 

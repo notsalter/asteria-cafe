@@ -33,8 +33,36 @@ impl Middleware for CanonicalPaths {
         if !is_canonical(path) || !is_allowed(path) {
             return Ok(not_found(&request));
         }
+        // A symlink can appear after boot in an in-place deployment; refuse to
+        // serve through one on the request that would follow it.
+        if !path.starts_with("/api/") && !path_is_contained(&public_root(), path) {
+            return Ok(not_found(&request));
+        }
         Ok(next.run(request).await)
     }
+}
+
+fn public_root() -> std::path::PathBuf {
+    laravel::config::config().app.base_path.join("public")
+}
+
+/// Whether every existing component of `request_path` under `root` is a real
+/// directory or file rather than a symlink. Missing components are allowed: the
+/// static server answers them with its own 404.
+pub fn path_is_contained(root: &std::path::Path, request_path: &str) -> bool {
+    let mut current = root.to_path_buf();
+    for segment in request_path
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+    {
+        current.push(segment);
+        match std::fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => return false,
+            Ok(_) => {}
+            Err(_) => return true,
+        }
+    }
+    true
 }
 
 pub fn is_allowed(path: &str) -> bool {

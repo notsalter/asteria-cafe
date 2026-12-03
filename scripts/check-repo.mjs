@@ -1,5 +1,6 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 
 const forbidden = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i,
@@ -42,4 +43,16 @@ if (violations.length) {
   console.error(violations.join('\n'));
   process.exit(1);
 }
+// Parse every shell helper so a syntax error fails here, not at first use.
+const scripts = await readdir('scripts');
+const broken = [];
+for (const name of scripts.filter(entry => entry.endsWith('.sh'))) {
+  const result = spawnSync('bash', ['-n', join('scripts', name)], { encoding: 'utf8' });
+  if (result.status !== 0) broken.push(`${name}: ${(result.stderr || '').trim()}`);
+}
+if (broken.length) {
+  console.error(broken.join('\n'));
+  process.exit(1);
+}
+
 console.log(`Repository check passed for ${files.length} files.`);

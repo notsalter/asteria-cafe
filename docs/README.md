@@ -9,7 +9,7 @@ Read these documents in order when setting up or reviewing the project:
 5. [Original design direction](GOAL.md) for the PHP release's visual decisions and delivery contract.
 6. [Laravel Rust migration](RUST-MIGRATION.md) for the current rewrite's status, preserved contracts, and verification gates.
 7. [Original workflow analysis](SOURCE-ANALYSIS.md) for the read-only source evidence and safe parity map.
-8. [Rust foundation database setup](RUST-SETUP.md) for isolated local MySQL and phpMyAdmin; PHP remains the default runtime.
+8. [Rust runtime setup](RUST-SETUP.md) for isolated local MySQL, phpMyAdmin and the default Laravel Rust runtime.
 9. [Rust foundation runtime](RUST-RUNTIME.md) for the pinned, restricted build, HTTP/MySQL smoke tests and opt-in server commands.
 
 The project intentionally documents demo limits. It does not include real payment credentials, customer accounts, a real address, opening hours, testimonials, or production uptime claims.

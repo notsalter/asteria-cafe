@@ -334,13 +334,60 @@ test('helper rejects Compose-normalized root passwords before Docker without cha
   }
 });
 
-test('the serve script keeps the runtime restricted and secrets off argv', async () => {
-  const script = await readFile(new URL('../../scripts/rust-serve.sh', import.meta.url), 'utf8');
-  for (const fragment of ['--env-file', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges', 'no-new-privileges']) {
-    assert.ok(script.includes(fragment), `serve script must include ${fragment}`);
+
+test('the serve script refuses malformed secrets without echoing them and stays restricted', async () => {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'asteria-serve-'));
+  const scripts = path.join(tempRoot, 'scripts');
+  const local = path.join(tempRoot, '.local');
+  const bin = path.join(tempRoot, 'bin');
+  const argvLog = path.join(tempRoot, 'argv.log');
+  await mkdir(scripts);
+  await mkdir(path.join(local, 'rust-target', 'debug'), { recursive: true });
+  await mkdir(bin);
+  await mkdir(path.join(tempRoot, 'public'));
+  await mkdir(path.join(tempRoot, 'data'));
+  await copyFile(new URL('../../scripts/rust-serve.sh', import.meta.url), path.join(scripts, 'rust-serve.sh'));
+  await chmod(path.join(scripts, 'rust-serve.sh'), 0o755);
+  await writeFile(path.join(local, 'rust-target', 'debug', 'asteria-cafe-rust'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  await writeFile(
+    path.join(bin, 'docker'),
+    `#!/bin/sh\nprintf '%s\\n' "$@" >> ${JSON.stringify(argvLog)}\necho '----' >> ${JSON.stringify(argvLog)}\n`,
+    { mode: 0o755 },
+  );
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  const serve = (...args) => spawnSync(path.join(scripts, 'rust-serve.sh'), args, { encoding: 'utf8', env });
+
+  try {
+    const help = serve('--help');
+    assert.equal(help.status, 0, '--help must work without a private environment file');
+    assert.match(help.stdout, /scripts\/rust-serve\.sh/);
+
+    await writeFile(path.join(local, 'rust.env'), '=TOPSECRET123\n', { mode: 0o600 });
+    const malformed = serve();
+    assert.equal(malformed.status, 1, 'a malformed environment file must be refused');
+    assert.doesNotMatch(`${malformed.stdout}${malformed.stderr}`, /TOPSECRET/, 'the refusal must not echo the file');
+
+    await writeFile(path.join(local, 'rust.env'), 'DATABASE_URL=mysql://u:p@127.0.0.1:13370/db\n', { mode: 0o600 });
+    const served = serve();
+    assert.equal(served.status, 0, served.stderr);
+    const argv = await readFile(argvLog, 'utf8');
+    assert.ok(argv.split('\n').includes('--read-only'), 'the container must be read-only');
+    assert.ok(argv.split('\n').includes('--cap-drop=ALL'), 'all capabilities must be dropped');
+    assert.ok(argv.split('\n').includes('--security-opt=no-new-privileges'));
+    for (const forbidden of ['--privileged', '--cap-add', '--device', '--pid=host', 'docker.sock', '--read-only=false']) {
+      assert.ok(!argv.includes(forbidden), `the serve container must not use ${forbidden}`);
+    }
+    for (const line of argv.split('\n').filter(value => value.startsWith('type=bind'))) {
+      assert.match(line, /,readonly$/, `every bind mount must be read-only: ${line}`);
+    }
+    assert.ok(argv.includes('APP_ENV=production'), 'serving must run as production');
+
+    const prepared = serve('--prepare');
+    assert.equal(prepared.status, 0, prepared.stderr);
+    const prepareArgv = await readFile(argvLog, 'utf8');
+    assert.ok(prepareArgv.includes('migrate') && prepareArgv.includes('db:seed'), 'prepare must migrate and seed');
+    assert.ok(prepareArgv.includes('APP_ENV=local'), 'prepare must not run as production');
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true });
   }
-  assert.ok(!script.includes('--password'), 'the serve script must not pass a password on the command line');
-  assert.ok(!/echo .*MYSQL|cat .*\.env/.test(script), 'the serve script must not print credentials');
-  assert.ok(script.includes('APP_BASE_PATH=/workspace'), 'the serve script must point the app at the mounted tree');
-  assert.ok(script.includes('target=/workspace/public,readonly'), 'the page tree must be mounted read-only');
 });

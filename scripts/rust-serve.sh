@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Serve the Laravel Rust runtime on the local machine — the documented default
-# runtime since the cutover. PHP remains available as the rollback path; see
-# docs/RUST-RUNTIME.md.
+# Serve the Laravel Rust runtime — the repository's runtime since the cutover.
+# The PHP application is no longer a runtime path; see docs/RUST-RUNTIME.md.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,24 +11,18 @@ PORT="${PORT:-8080}"
 IMAGE='rust:1.99-slim@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7'
 
 usage() {
-  cat <<'USAGE'
-Usage: scripts/rust-serve.sh [--prepare]
-
-Serves the Rust runtime at http://127.0.0.1:$PORT (default 8080) against the
-local MySQL stack started by scripts/rust-db.sh.
-
-Build the binary first with scripts/rust-check.sh check, then migrate and seed
-the database once with scripts/rust-serve.sh --prepare.
-USAGE
+  printf '%s\n' "Usage: scripts/rust-serve.sh [--prepare]" \
+    "" \
+    "Serves the Rust runtime at http://127.0.0.1:${PORT} against the local MySQL" \
+    "stack started by scripts/rust-db.sh." \
+    "" \
+    "Build the binary first with scripts/rust-check.sh check, then migrate and" \
+    "seed the database once with scripts/rust-serve.sh --prepare."
 }
 
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 
-[[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || fail "Run scripts/rust-db.sh up first (missing $ENV_FILE)."
-[[ "$(stat -c '%a' -- "$ENV_FILE")" == 600 ]] || fail 'The private environment file must be mode 0600.'
-[[ -f "$BINARY" && ! -L "$BINARY" ]] || fail 'Build the binary first: scripts/rust-check.sh check'
-command -v docker >/dev/null 2>&1 || fail 'Docker is required to serve the runtime.'
-
+# Parse arguments before touching the environment so --help always works.
 prepare=0
 case "${1:-}" in
   --prepare) prepare=1 ;;
@@ -38,13 +31,32 @@ case "${1:-}" in
   *) usage >&2; exit 2 ;;
 esac
 
+[[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || fail "Run scripts/rust-db.sh up first (missing $ENV_FILE)."
+[[ "$(stat -c '%a' -- "$ENV_FILE")" == 600 ]] || fail 'The private environment file must be mode 0600.'
+
+# Validate the file before a Docker parser sees it. A malformed line makes the
+# Docker client echo that line, which would print a credential; anything that is
+# not a plain ASCII `KEY=value` line gets a fixed message that repeats nothing.
+if grep -qEv '^([A-Za-z_][A-Za-z0-9_]*=[^[:cntrl:]]*|#.*)?$' "$ENV_FILE"; then
+  fail 'The private environment file is malformed; regenerate it with scripts/rust-db.sh up.'
+fi
+if LC_ALL=C grep -q '[^ -~[:space:]]' "$ENV_FILE"; then
+  fail 'The private environment file must be ASCII; regenerate it with scripts/rust-db.sh up.'
+fi
+grep -q '^DATABASE_URL=' "$ENV_FILE" || fail 'The private environment file has no DATABASE_URL; regenerate it with scripts/rust-db.sh up.'
+
+[[ -f "$BINARY" && ! -L "$BINARY" ]] || fail 'Build the binary first: scripts/rust-check.sh check'
+command -v docker >/dev/null 2>&1 || fail 'Docker is required to serve the runtime.'
+
 run_container() {
   local app_env="${APP_ENV_OVERRIDE:-production}"
+  # --network=host is required: MySQL listens on loopback only (127.0.0.1:13370).
+  # --env-file values are visible to the Docker daemon and in `docker inspect`.
   docker run --rm --pull=missing \
     --network=host \
-    --cpus=2 --memory=2g --pids-limit=128 \
+    --cpus=2 --memory=2g --memory-swap=2g --pids-limit=128 \
     --cap-drop=ALL --security-opt=no-new-privileges \
-    --read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m \
+    --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m \
     --user "$(id -u):$(id -g)" \
     --env HOME=/tmp/home \
     --env-file "$ENV_FILE" \

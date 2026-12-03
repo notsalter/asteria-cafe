@@ -1,6 +1,6 @@
 # Asteria Cafe
 
-Asteria Cafe adalah situs pemesanan kafe dengan menu malam. Proyek ini dibangun dengan HTML, CSS, dan JavaScript vanilla di atas runtime Laravel Rust (beta 0.1.3) dengan MySQL 8.4. Aplikasi PHP yang lama tetap disimpan sebagai jalur rollback. Semua kode aplikasi ditulis ulang untuk repositori ini.
+Asteria Cafe adalah situs pemesanan kafe dengan menu malam. Proyek ini dibangun dengan HTML, CSS, dan JavaScript vanilla di atas runtime Laravel Rust (beta 0.1.3) dengan MySQL 8.4. Aplikasi PHP lama tetap ada di repositori hanya sebagai rujukan historis; runtime-nya adalah Laravel Rust. Semua kode aplikasi ditulis ulang untuk repositori ini.
 
 Situs ini ditujukan untuk tamu Indonesia. Menu dan harga dalam rupiah adalah data demonstrasi. Checkout hanya membuat pesanan demo. Situs ini tidak menagih kartu, menghubungi penyedia pembayaran, atau menyatakan pesanan sudah dibayar.
 
@@ -31,7 +31,7 @@ Gambar berikut diambil dari server lokal dengan data uji sementara.
 - Laravel Rust 0.1.3 (pin persis di `rust/Cargo.toml`) dengan MySQL 8.4.
 - Docker Engine dan Docker Compose v2 untuk menjalankan runtime, basis data, dan pengujian.
 - Node.js 20 atau lebih baru untuk pengujian JavaScript dan Playwright.
-- PHP 8.3 atau lebih baru dengan PDO MySQL hanya untuk jalur rollback.
+- PHP 8.3 atau lebih baru hanya sebagai alat sekali pakai untuk membuat hash kata sandi admin; runtime tidak memerlukannya.
 
 Situs tidak membutuhkan framework frontend, ORM, kredensial pembayaran, atau data pelanggan sungguhan.
 
@@ -58,16 +58,13 @@ Situs tidak membutuhkan framework frontend, ORM, kredensial pembayaran, atau dat
 
 4. Buka <http://127.0.0.1:8080/>. Gunakan `PORT=8081 scripts/rust-serve.sh` bila port tersebut terpakai.
 
-Akun admin tidak dibuat otomatis. Tambahkan baris di tabel `admins` pada basis data Rust dengan hash bcrypt dari `password_hash` PHP; runtime memverifikasi hash `$2y$` yang sama.
+Akun admin tidak dibuat otomatis. Buat hash lalu masukkan barisnya lewat phpMyAdmin (<http://127.0.0.1:18085/>) ke tabel `admins`:
 
-## Rollback ke PHP
+```sh
+php -r 'echo password_hash(trim(fgets(STDIN)), PASSWORD_DEFAULT), "\n";'
+```
 
-Aplikasi PHP tidak dihapus dan tetap dapat dijalankan. Skema PHP dan skema Rust terpisah: migrasi Rust tidak mengimpor data PHP, dan rollback tidak menghapus tabel Rust.
-
-1. Salin `.env.example` menjadi `.env`, lalu isi konfigurasi basis data lokal.
-2. Jalankan `php bin/migrate.php`.
-3. Buat akun lokal dengan `php bin/create-admin.php nama-admin`.
-4. Jalankan `php -S 127.0.0.1:8080 -t public`.
+Runtime memverifikasi hash `$2y$` yang dihasilkan perintah itu.
 
 Proyek tidak menyertakan akun admin bawaan. Gunakan nama samaran untuk pesanan demo dan jangan masukkan informasi pribadi sensitif.
 
@@ -77,10 +74,10 @@ Proyek tidak menyertakan akun admin bawaan. Gunakan nama samaran untuk pesanan d
 npm ci
 npm test
 npm run check
-find public/api bin src -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+bash -n scripts/*.sh
 ```
 
-Tes integrasi PHP/MySQL memakai basis data terpisah yang dapat dihapus. Cara menjalankannya dan hasil verifikasi terakhir tercatat di [docs/VERIFICATION.md](docs/VERIFICATION.md). Jangan arahkan tes itu ke basis data produksi.
+`npm test` menjalankan pengujian JavaScript, infrastruktur, dan kontrak Rust; pengujian browser Rust dijalankan terpisah dengan `scripts/rust-browser-parity.py`. Berkas PHP lama tidak lagi menjadi runtime dan tidak dijalankan oleh pengujian ini.
 
 ## Dokumentasi
 

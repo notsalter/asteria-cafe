@@ -11,7 +11,7 @@ This file records third-party software that Asteria Cafe bundles or uses for dev
 
 ## Opt-in Rust foundation
 
-PHP remains the default runtime during the foundation milestone. The Rust path uses these crates; the license identifiers below match their pinned, published Cargo manifests:
+The Laravel Rust runtime uses these crates; the retained PHP application is reference only. the license identifiers below match their pinned, published Cargo manifests:
 
 - `laravel-rust` 0.1.3, `MIT`.
 - `axum` 0.8.9, `MIT`. Used for the JSON body extractor on the checkout handler; already present in the framework's resolved graph.

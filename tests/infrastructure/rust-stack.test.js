@@ -428,6 +428,32 @@ test('the PHP runtime is retired from the repository and CI', async () => {
     .filter(Boolean);
   assert.ok(tracked.length > 30, 'git ls-files must list the repository');
 
+  // Structural checks that do not depend on naming conventions: an executable
+  // tracked file or one without a known extension is where a reintroduced
+  // interpreter or source would hide.
+  const entries = execFileSync('git', ['ls-files', '-s', '-z'], { cwd: root, encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean)
+    .map(line => {
+      const [meta, ...rest] = line.split('\t');
+      const [mode] = meta.split(' ');
+      return { mode, file: rest.join('\t') };
+    });
+  const executable = entries.filter(entry => entry.mode === '100755');
+  for (const entry of executable) {
+    assert.match(
+      entry.file,
+      /^scripts\/[\w.-]+\.(sh|py|mjs)$/,
+      `${entry.file} must not be executable`
+    );
+  }
+  const extensionless = entries.filter(entry => !path.basename(entry.file).includes('.'));
+  assert.deepEqual(
+    extensionless.map(entry => entry.file),
+    ['LICENSE'],
+    'only LICENSE may lack an extension'
+  );
+
   const phpFile = /\.(php\d*|phtml|phar|pht)$/i;
   assert.deepEqual(tracked.filter(file => phpFile.test(file)), [], 'no tracked PHP file may remain');
 

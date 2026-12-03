@@ -2,7 +2,7 @@
 
 ## Decision
 
-The December 1, 2026 rewrite targets the official Laravel Rust framework, not PHP Laravel with a separate Rust service. Version 0.1.3 is the initial pinned beta. The existing PHP application remains available during the transition; no production cutover or deployment is authorized.
+The December 1, 2026 rewrite targets the official Laravel Rust framework, not PHP Laravel with a separate Rust service. Version 0.1.3 is the initial pinned beta. The owner approved the cutover on 2026-12-03: Laravel Rust is the runtime, no PHP rollback path is supported, and the PHP files remain as reference until a separately verified retirement gate. No production deployment or data migration is authorized.
 
 Source reference: `JuliaDinda21/Chill-Cafe-Website`, freshly cloned at `63bb1ca12a45893ae0d8bb78b057dd79388b36bf`. The clone has no checked-out working files and is used for static research only. Asteria's clean baseline is `8e6389f7945781c47daa03f0714968f89243099b`.
 
@@ -20,10 +20,10 @@ Source reference: `JuliaDinda21/Chill-Cafe-Website`, freshly cloned at `63bb1ca1
 
 Issue #3 stays open as the migration tracker. The owner explicitly requested multiple PRs for a gradual migration, not one giant PR or one commit for the whole rewrite.
 
-1. **Foundation (issue #4):** safe source/parity analysis, pinned Laravel Rust runtime, MySQL migration/seed, health and read-only menu endpoints, private phpMyAdmin setup, targeted real tests/CI. Leave PHP as the default. This is the current implementation boundary.
+1. **Foundation (issue #4):** safe source/parity analysis, pinned Laravel Rust runtime, MySQL migration/seed, health and read-only menu endpoints, private phpMyAdmin setup, targeted real tests/CI. Leave PHP as the default at that point; this milestone was the implementation boundary until the cutover.
 2. **Guest ordering:** server-validated transactional checkout, canonical prices/tax, immutable snapshots, idempotent retries/concurrency/rollback and private header-authorized receipts. Create its own issue/branch/PR after foundation lands. Keep unported PHP/admin paths available and document which runtime the guest journey uses.
 3. **Admin:** parity for protected login/session/CSRF/throttle, order queue and allowlisted status transitions, persistent menu edits. Create its own issue/branch/PR after the guest milestone lands; preserve the existing authorization boundary.
-4. **Integration and cutover:** full real MySQL/browser/security parity and reproducible setup, then make Rust the documented default only after all gates pass. Keep PHP available for rollback; deletion/retirement requires a separately verified non-use/retirement gate and is not part of the foundation PR. No production deployment or data migration is implied.
+4. **Integration and cutover:** full real MySQL/browser/security parity and reproducible setup, then make Rust the documented default only after all gates pass. The owner approved the cutover without a PHP rollback path; the PHP files remain in the tree as historical reference and deletion still requires a separately verified non-use/retirement gate. No production deployment or data migration is implied.
 
 Make several coherent Conventional Commits within a PR when there are genuinely distinct verified increments. Use the normal guarded squash merge for each milestone, so `main` records one squash commit per milestone, not one commit for the full migration. Each milestone closes only its own child issue and references #3; do not close #3 until all migration acceptance criteria pass. Independently test, review, publish, verify exact-head remote CI, merge and read back each milestone before moving to the next. Do not invent future PR numbers or claim planned milestones have shipped.
 
@@ -36,10 +36,11 @@ Make several coherent Conventional Commits within a PR when there are genuinely 
 | Guest order parity | Database validation, totals, snapshots, idempotency/concurrency, rollback and private receipts | Merged as `afa0a5e` after two independent reviews and exact-head CI; issue #6 closed; post-merge CI green |
 | Admin parity | Login/session/CSRF/throttle, queue, valid transitions, persistent menu changes | Merged as `b14e1e1` after three independent reviews and exact-head CI; issue #8 closed; post-merge CI green |
 | Browser parity | Real Rust/MySQL checkout and admin actions; keyboard/mobile/error checks | Merged as `6429775` after four independent reviews and exact-head CI; issue #10 closed; guest and admin browser journeys, both 390×844 passes and a keyboard checkout verified with screenshots |
-| Reproducible delivery | Locked install, setup/migration notes, dependency review, regression tests | Not yet verified |
-| Publication | Independent review, exact-head CI, guarded merge and default-branch readback | Not yet verified |
+| Reproducible delivery | Locked install, setup/migration notes, dependency review, regression tests | Merged setup/run scripts and notes: `scripts/rust-db.sh`, `scripts/rust-check.sh`, `scripts/rust-disposable-smoke.py`, `scripts/rust-browser-parity.py` |
+| Cutover | Rust documented as the default runtime | Prepared in PR #14 after all parity gates passed and the owner approved it without a PHP rollback path; effective on merge. PHP files retained as reference, no data migration |
+| Publication | Independent review, exact-head CI, guarded merge and default-branch readback | Every earlier milestone merged by guarded squash after exact-head CI and read back on `main`; this cutover row is updated to its merge commit once PR #14 lands |
 
-The table is a migration status record, not a list of completed features. The PHP path is not retired merely because Rust compiles.
+The table is a migration status record, not a list of completed features. The PHP path is not retired merely because Rust is now the default: retirement needs its own verified non-use gate.
 
 ## Baseline checks already run
 
@@ -86,7 +87,7 @@ The parallel runtime remains a health/read-only-menu slice, not a completed chec
 - Independent CI/runtime re-review passed on that exact frozen tree with no security or logic findings. The reviewer passed the documented build with both `.local` and `rust/target` absent before invocation, including fmt, locked Cargo tests (0 Rust unit/doc tests), all-target Clippy and build. The exact smoke wrapper passed all 4 current HTTP/MySQL cases against a new disposable MySQL instance. The parent then reconfirmed all 18 CI snapshot hashes, all 16 Rust/reference hashes and all 5 infrastructure hashes match, the review execution copy and smoke stages are absent, private env files remain 0600, and existing services remain running. A non-blocking suggestion to register the workflow cleanup trap before partial credential-file creation is deferred rather than changing the approved tree. Local execution was ARM64; AMD64 and exact-head GitHub CI remain unverified.
 - The parent subsequently passed the combined current-tree gate after all three scoped reviews: `npm test` 38/38, repository checks for 60 files, both shell syntax checks, and the exact restricted fmt/test/Clippy/build wrapper. The exact smoke wrapper passed all 4 HTTP/MySQL tests against a new MySQL 8.4.13 instance; the unchanged PHP backend suite passed all 13 cases against another new instance. Both temporary containers, smoke stages and private test env files were confirmed removed. Retained PHP source/tests and its verification workflow remain unchanged.
 - The parent refreshed the prepublication advisory check on the same lockfile using cached cargo-audit 0.23.0 in the pinned restricted container: 400 dependencies, 1,594 advisories, 0 vulnerabilities and 0 warnings, with the same advisory database revision recorded above. An initial verification attempt could not acquire the advisory lock on the read-only image path; the retry used an explicit writable tmpfs Cargo home, without source changes, suppressed advisories or platform filters. Its container was confirmed removed.
-- Staged safety checks subsequently passed: redacted Gitleaks found no staged leaks, and the targeted Python/JavaScript Semgrep seed rules reported no findings or errors. The 27-file foundation was published as three focused commits in [PR #5](https://github.com/notsalter/asteria-cafe/pull/5), with exact head `ec097163d48af658df6c8cae1396e8ce71e49181` read back. Issue #3 remains open; PHP remains the default.
+- Staged safety checks subsequently passed: redacted Gitleaks found no staged leaks, and the targeted Python/JavaScript Semgrep seed rules reported no findings or errors. The 27-file foundation was published as three focused commits in [PR #5](https://github.com/notsalter/asteria-cafe/pull/5), with exact head `ec097163d48af658df6c8cae1396e8ce71e49181` read back. Issue #3 remains open; PHP remained the default at that point.
 - Exact-head remote run `46770919743` passed the restricted format/test/Clippy/build step but failed before the HTTP/MySQL smoke assertions: staging the MySQL client library tree could not create `pm-utils/module.d` because permission was denied. The unchanged legacy `verify` check passed.
 - The parent reproduced the exact copy failure using the pinned index's AMD64 MySQL child `sha256:f0c7a4430d773ef8433aae82e08cb02ade4a6ad806a18b1610a48a1728fbdfd5`, without executing AMD64 programs or starting a database. Normal-root `docker cp` passed; the same command in a child with DAC override/search capabilities removed failed at `pm-utils/module.d`. Its copied parent directory had mode 0555. This establishes a staging-permissions defect masked by local root privileges, not a successful remote smoke or an unexplained test flake. The probe's stopped container and staging were confirmed removed.
 - CI-wrapper repair cycle **2/2** returned an uncommitted candidate limited to the wrapper, focused regression tests and runtime instructions. The parent verified all three handoff hashes, confirmed the other 15 CI-snapshot files plus all previous Rust/reference and database-tooling files are unchanged, and froze the 18-file CI v3 scope with executable bits preserved. Fresh staged Gitleaks and targeted Semgrep scans found no findings/errors; all 3 rule fixtures passed. A normal-root combined run passed 39/39 JS/infrastructure tests and repository checks for 60 files. This is not approval of ordinary-host execution or the new real smoke path.
@@ -102,7 +103,8 @@ The parallel runtime remains a health/read-only-menu slice, not a completed chec
 - [Rewrite goal](RUST-MIGRATION-GOAL.md): acceptance criteria, limits and stop rules.
 - [Original workflow analysis](SOURCE-ANALYSIS.md): evidence, parity boundaries and excluded unsafe behavior.
 - [Existing architecture](ARCHITECTURE.md): baseline API and persistence contracts.
-- [Existing setup](SETUP.md): retained PHP demo instructions until Rust setup is verified.
+- [Historical PHP setup](SETUP.md): the retired runtime's instructions, kept for reference.
+- [Rust runtime](RUST-RUNTIME.md): the current runtime's setup, parity evidence and limits.
 
 ## Beta risk
 

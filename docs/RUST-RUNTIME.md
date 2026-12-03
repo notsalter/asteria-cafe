@@ -1,6 +1,6 @@
 # Laravel Rust foundation runtime
 
-This is an opt-in development runtime for the first Rust foundation milestone. The existing PHP application remains the default; this guide does not configure deployment, migrate production data, or replace the PHP workflow.
+This is the repository's runtime. The PHP application stays in the tree as historical reference only and is not run; this guide does not configure deployment or migrate production data.
 
 ## Requirements
 
@@ -60,7 +60,18 @@ Verified against the retained PHP contract on the Rust runtime: menu payload and
 
 Browser evidence: `scripts/rust-browser-parity.py` drives Chromium through the guest journey and the admin journey (guest denial, login, queue, one transition, a refused transition, a menu edit that survives reload, logout revocation), on both the guest menu page and the admin page at 390×844 with zero horizontal overflow, plus a keyboard-driven cart form (the menu item is added by click) that submits with Enter and ends on a receipt whose customer, line and server total are asserted. Screenshots land in `.local/browser-parity`.
 
-Not proven here, and honestly recorded: a human visual comparison of the pages (screenshots are artifacts, not sign-off), the cutover itself (PHP remains the default and the decision belongs to the owner), and any deployment or production data migration, which are out of scope.
+Not proven here, and honestly recorded: a human visual comparison of the pages (screenshots are artifacts, not sign-off), the owner's visual sign-off of the pages, and any deployment or production data migration, which are out of scope.
+
+## Serving the default runtime
+
+```sh
+scripts/rust-db.sh up
+scripts/rust-check.sh check
+scripts/rust-serve.sh --prepare
+scripts/rust-serve.sh          # http://127.0.0.1:8080, or PORT=8081 …
+```
+
+`scripts/rust-serve.sh` runs the built binary in the same restricted container as the checks: read-only root, dropped capabilities, `no-new-privileges`, the private environment file passed with `--env-file`, and the page tree mounted read-only. It never prints credentials.
 
 The local database volume is persistent across `scripts/rust-db.sh down` and `up`; do not remove it to reset a test. This foundation smoke is for the disposable project-local database, never production.
 
@@ -79,7 +90,7 @@ APP_ENV=local SERVER_HOST=127.0.0.1 SERVER_PORT=8081 \
   .local/rust-target/debug/asteria-cafe-rust
 ```
 
-Then use `http://127.0.0.1:8081/up` and `http://127.0.0.1:8081/api/menu.php`. Stop the server with Ctrl-C. The existing PHP app and its verification workflow are unchanged; passing these Rust checks does not make Rust the default runtime or imply a deployment.
+Then use `http://127.0.0.1:8081/up` and `http://127.0.0.1:8081/api/menu.php`. Stop the server with Ctrl-C. Rust is the runtime; this manual path is for debugging and does not imply a deployment.
 
 ## GitHub Actions
 

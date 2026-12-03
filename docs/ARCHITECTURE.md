@@ -1,6 +1,6 @@
 # Architecture
 
-Asteria Cafe is a multipage site. Pages stay simple HTML documents. Vanilla JavaScript owns browser state and calls same-origin PHP endpoints. PHP validates every mutation and owns prices, totals, authentication, CSRF and database writes.
+Asteria Cafe is a multipage site. Pages stay simple HTML documents. Vanilla JavaScript owns browser state and calls same-origin `/api/*` endpoints. The Laravel Rust runtime validates every mutation and owns prices, totals, authentication, CSRF and database writes. The same paths and contracts were implemented by the retired PHP runtime; the PHP sources remain as reference.
 
 ## Request path
 

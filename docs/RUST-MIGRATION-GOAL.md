@@ -1,5 +1,7 @@
 # Laravel Rust migration goal
 
+> Superseded in part: the owner approved the cutover on 2026-12-03 without a PHP rollback path. Clauses that say PHP stays the default record the original plan and the gates that applied before the cutover.
+
 ## Outcome
 
 Deliver issue #3 in notsalter/asteria-cafe: a real, tested Laravel Rust rewrite of Asteria's existing menu-to-cart-to-demo-checkout-to-private-receipt journey and admin order/menu boundary. Use sequential milestone branches and PRs, not a single rewrite PR. The current first milestone is issue #4 on branch `feat/4-laravel-rust-foundation` in the repository's foundation worktree, based on `8e6389f7945781c47daa03f0714968f89243099b`. Later milestone branches start from the latest verified `main` after the previous PR merges. Read this file before every continuation.
@@ -29,7 +31,7 @@ Deliver issue #3 in notsalter/asteria-cafe: a real, tested Laravel Rust rewrite 
 
 Issue #3 stays open as the migration tracker. The owner explicitly requested multiple PRs for a gradual migration, not one giant PR or one commit for the whole rewrite.
 
-1. **Foundation (issue #4):** safe source/parity analysis, pinned Laravel Rust runtime, MySQL migration/seed, health and read-only menu endpoints, private phpMyAdmin setup, targeted real tests/CI. Leave PHP as the default. This is the current implementation boundary; stop before checkout/admin implementation and complete its review/CI/merge gates first.
+1. **Foundation (issue #4):** safe source/parity analysis, pinned Laravel Rust runtime, MySQL migration/seed, health and read-only menu endpoints, private phpMyAdmin setup, targeted real tests/CI. Leave PHP as the default at that point (historical; the cutover was later approved). This was the implementation boundary of that milestone.
 2. **Guest ordering:** server-validated transactional checkout, canonical prices/tax, immutable snapshots, idempotent retries/concurrency/rollback and private header-authorized receipts. Create its own issue/branch/PR after foundation lands. Keep unported PHP/admin paths available and document which runtime the guest journey uses.
 3. **Admin:** parity for protected login/session/CSRF/throttle, order queue and allowlisted status transitions, persistent menu edits. Create its own issue/branch/PR after the guest milestone lands; preserve the existing authorization boundary.
 4. **Integration and cutover:** full real MySQL/browser/security parity and reproducible setup, then make Rust the documented default only after all gates pass. Keep PHP available for rollback; deletion/retirement requires a separately verified non-use/retirement gate and is not part of the foundation PR. No production deployment or data migration is implied.

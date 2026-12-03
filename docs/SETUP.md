@@ -1,4 +1,6 @@
-# Local setup
+# Local setup (historical PHP runtime)
+
+> Historical: the runtime is Laravel Rust. See [RUST-SETUP.md](RUST-SETUP.md) and [RUST-RUNTIME.md](RUST-RUNTIME.md) for the current setup; these PHP steps are kept for reference.
 
 These steps are for a clean checkout. They use local or disposable services only.
 

@@ -333,3 +333,90 @@ test('helper rejects Compose-normalized root passwords before Docker without cha
     });
   }
 });
+
+
+test('the serve script refuses malformed secrets without echoing them and stays restricted', async () => {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'asteria-serve-'));
+  const scripts = path.join(tempRoot, 'scripts');
+  const local = path.join(tempRoot, '.local');
+  const bin = path.join(tempRoot, 'bin');
+  const argvLog = path.join(tempRoot, 'argv.log');
+  await mkdir(scripts);
+  await mkdir(path.join(local, 'rust-target', 'debug'), { recursive: true });
+  await mkdir(bin);
+  await mkdir(path.join(tempRoot, 'public'));
+  await mkdir(path.join(tempRoot, 'data'));
+  await copyFile(new URL('../../scripts/rust-serve.sh', import.meta.url), path.join(scripts, 'rust-serve.sh'));
+  await chmod(path.join(scripts, 'rust-serve.sh'), 0o755);
+  await writeFile(path.join(local, 'rust-target', 'debug', 'asteria-cafe-rust'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  await writeFile(
+    path.join(bin, 'docker'),
+    `#!/bin/sh\nprintf '%s\\n' "$@" >> ${JSON.stringify(argvLog)}\necho '----' >> ${JSON.stringify(argvLog)}\n`,
+    { mode: 0o755 },
+  );
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  const serve = (...args) => spawnSync(path.join(scripts, 'rust-serve.sh'), args, { encoding: 'utf8', env });
+
+  try {
+    const help = serve('--help');
+    assert.equal(help.status, 0, '--help must work without a private environment file');
+    assert.match(help.stdout, /scripts\/rust-serve\.sh/);
+
+    const malformedFiles = {
+      'missing name': '=TOPSECRET123\n',
+      'byte order mark': '\ufeffDATABASE_URL=mysql://u:TOPSECRET@h/db\n',
+      'carriage return key': 'DATABASE_URL\r=mysql://u:TOPSECRET@h/db\n',
+      'control byte': 'DATABASE_URL=mysql://u:\u0001TOPSECRET@h/db\n',
+      'over-long line': `DATABASE_URL=mysql://u:${'a'.repeat(5000)}TOPSECRET@h/db\n`,
+    };
+    for (const [name, body] of Object.entries(malformedFiles)) {
+      await writeFile(path.join(local, 'rust.env'), body, { mode: 0o600 });
+      const malformed = serve();
+      assert.equal(malformed.status, 1, `${name} must be refused`);
+      assert.doesNotMatch(
+        `${malformed.stdout}${malformed.stderr}`,
+        /TOPSECRET/,
+        `${name} must not be echoed`,
+      );
+    }
+
+    await writeFile(path.join(local, 'rust.env'), 'DATABASE_URL=mysql://u:p@127.0.0.1:13370/db\n', { mode: 0o600 });
+    const served = serve();
+    assert.equal(served.status, 0, served.stderr);
+    const argv = await readFile(argvLog, 'utf8');
+    assert.ok(argv.split('\n').includes('--read-only'), 'the container must be read-only');
+    assert.ok(argv.split('\n').includes('--cap-drop=ALL'), 'all capabilities must be dropped');
+    assert.ok(argv.split('\n').includes('--security-opt=no-new-privileges'));
+    for (const forbidden of [
+      '--privileged',
+      '--cap-add',
+      '--device',
+      '--pid=host',
+      'docker.sock',
+      '--read-only=false',
+      '--volume',
+    ]) {
+      assert.ok(!argv.includes(forbidden), `the serve container must not use ${forbidden}`);
+    }
+    const flags = argv.split('\n');
+    assert.ok(!flags.some(flag => flag === '-v' || flag.startsWith('-v ')), 'no short volume flag');
+    assert.ok(!flags.some(flag => flag.startsWith('-v=')), 'no short volume flag');
+    assert.ok(flags.some(flag => flag.startsWith('/tmp:') && flag.includes('noexec')), 'tmpfs must be noexec');
+    assert.ok(flags.includes('--memory=2g') && flags.includes('--memory-swap=2g'), 'memory limits must be bounded');
+    assert.ok(flags.includes('--pids-limit=128'), 'pids must be limited');
+    const mounts = flags.filter(value => value.startsWith('type=bind'));
+    assert.equal(mounts.length, 3, 'exactly the three expected bind mounts');
+    for (const line of mounts) {
+      assert.match(line, /,readonly$/, `every bind mount must be read-only: ${line}`);
+    }
+    assert.ok(argv.includes('APP_ENV=production'), 'serving must run as production');
+
+    const prepared = serve('--prepare');
+    assert.equal(prepared.status, 0, prepared.stderr);
+    const prepareArgv = await readFile(argvLog, 'utf8');
+    assert.ok(prepareArgv.includes('migrate') && prepareArgv.includes('db:seed'), 'prepare must migrate and seed');
+    assert.ok(prepareArgv.includes('APP_ENV=local'), 'prepare must not run as production');
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});

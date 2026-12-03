@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, mkdtemp, mkdir, writeFile, copyFile, chmod, rm, stat, symlink } from 'node:fs/promises';
+import { readFile, readdir, mkdtemp, mkdir, writeFile, copyFile, chmod, rm, stat, symlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -419,4 +419,27 @@ test('the serve script refuses malformed secrets without echoing them and stays 
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }
+});
+
+test('the PHP runtime is retired from the repository and CI', async () => {
+  for (const forbidden of ['public/api', 'bin', 'src', 'tests/backend', 'database']) {
+    assert.equal(existsSync(path.join(import.meta.dirname, '../..', forbidden)), false, `${forbidden} must be gone`);
+  }
+  const phpFiles = [];
+  const walk = async directory => {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) await walk(full);
+      else if (entry.name.endsWith('.php')) phpFiles.push(full);
+    }
+  };
+  await walk(path.join(import.meta.dirname, '../..'));
+  assert.deepEqual(phpFiles, [], 'no PHP file may remain');
+
+  const workflow = await readFile(new URL('../../.github/workflows/verify.yml', import.meta.url), 'utf8');
+  assert.doesNotMatch(workflow, /php|mariadb/i, 'CI must not start PHP or its database');
+
+  const serve = await readFile(new URL('../../scripts/rust-serve.sh', import.meta.url), 'utf8');
+  assert.doesNotMatch(serve, /php/i, 'the serve script must not mention PHP');
 });

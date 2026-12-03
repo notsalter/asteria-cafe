@@ -38,6 +38,7 @@ Make several coherent Conventional Commits within a PR when there are genuinely 
 | Browser parity | Real Rust/MySQL checkout and admin actions; keyboard/mobile/error checks | Merged as `6429775` after four independent reviews and exact-head CI; issue #10 closed; guest and admin browser journeys, both 390×844 passes and a keyboard checkout verified with screenshots |
 | Reproducible delivery | Locked install, setup/migration notes, dependency review, regression tests | Merged setup/run scripts and notes: `scripts/rust-db.sh`, `scripts/rust-check.sh`, `scripts/rust-disposable-smoke.py`, `scripts/rust-browser-parity.py` |
 | Cutover | Rust documented as the default runtime | Prepared in PR #14 after all parity gates passed and the owner approved it without a PHP rollback path; effective on merge. PHP files retained as reference, no data migration |
+| Retirement | PHP application and its schema files deleted after the non-use gate | Gate run in the issue #15 PR: no runtime, script, test, workflow or doc path starts PHP; `admin:create` replaces the retired admin helper; the full suite passes after deletion |
 | Publication | Independent review, exact-head CI, guarded merge and default-branch readback | Every earlier milestone merged by guarded squash after exact-head CI and read back on `main`; this cutover row is updated to its merge commit once PR #14 lands |
 
 The table is a migration status record, not a list of completed features. The PHP path is not retired merely because Rust is now the default: retirement needs its own verified non-use gate.
@@ -69,7 +70,7 @@ The local development infrastructure has been exercised independently of the Rus
 - `bash -n scripts/rust-db.sh`: passed.
 - The parent refreshed the unchanged `tests/backend/integration.py` suite: all 13 tests passed against a new disposable MySQL 8.4.13 instance, including checkout persistence, private receipts, admin/session boundaries, rollback and concurrent idempotency. These are retained PHP checks, not evidence that those features have been ported to Rust. Binary logging was disabled only on that new test instance so the rollback test could create its deliberate failure trigger using a database-scoped user. The first attempt on the development server was blocked by MySQL error 1419; no global privileges or settings were changed there, and the trigger test was not skipped. The disposable instance was removed after the run.
 
-This proves the local database/admin tooling, not Rust compilation, menu parity, checkout or admin migration. See [Rust database setup](RUST-SETUP.md). Publication and remote CI are still pending.
+This proved the local database/admin tooling at that time, not Rust compilation, menu parity, checkout or admin migration.
 
 ## Foundation Rust evidence
 
@@ -103,7 +104,7 @@ The parallel runtime remains a health/read-only-menu slice, not a completed chec
 - [Rewrite goal](RUST-MIGRATION-GOAL.md): acceptance criteria, limits and stop rules.
 - [Original workflow analysis](SOURCE-ANALYSIS.md): evidence, parity boundaries and excluded unsafe behavior.
 - [Existing architecture](ARCHITECTURE.md): baseline API and persistence contracts.
-- [Historical PHP setup](SETUP.md): the retired runtime's instructions, kept for reference.
+- The retired PHP setup, verification and schema files were removed in the retirement milestone; their history remains in this tracker and in Git.
 - [Rust runtime](RUST-RUNTIME.md): the current runtime's setup, parity evidence and limits.
 
 ## Beta risk

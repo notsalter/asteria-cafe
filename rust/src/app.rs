@@ -55,6 +55,9 @@ pub fn configure() -> ApplicationBuilder {
             routing.api(crate::routes::api::routes).health("/up");
         })
         .with_migrations(laravel::db::migrations!("database/migrations"))
+        .with_commands(|commands, _| {
+            commands.add::<crate::admin_command::CreateAdmin>();
+        })
         .with_seeders(|seeders, _| {
             seeders.discover(env!("CARGO_CRATE_NAME"));
         })

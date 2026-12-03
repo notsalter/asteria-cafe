@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Serve the Laravel Rust runtime — the repository's runtime since the cutover.
-# The PHP application is no longer a runtime path; see docs/RUST-RUNTIME.md.
+# See docs/RUST-RUNTIME.md for the runtime contract.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"

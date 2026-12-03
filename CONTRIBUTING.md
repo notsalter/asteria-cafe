@@ -14,10 +14,10 @@ Run the checks that apply to the change:
 ```sh
 npm test
 npm run check
-php -l path/to/changed.php
+scripts/rust-check.sh check
 ```
 
-Run the disposable MySQL smoke when changing schema, order handling, authentication, or menu administration. Record the exact command and result in `docs/VERIFICATION.md`.
+Run `python3 scripts/rust-disposable-smoke.py` when changing schema, order handling, authentication, or menu administration, and record the exact command and result in the pull request.
 
 ## Git workflow
 

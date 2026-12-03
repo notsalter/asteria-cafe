@@ -1,5 +1,7 @@
 # Asteria Cafe delivery contract
 
+> Historical: this records the original design and delivery intent. The runtime is Laravel Rust; PHP-specific verification steps are no longer applicable.
+
 Build issue #1 to completion on feat/1-asteria-cafe-foundation. Source repository is compromised and is read-only research: import no source, assets, tasks, endpoints, secrets or history from it.
 
 ## Stack and scope

@@ -9,7 +9,7 @@ const forbidden = [
   /#ghc2|auto_20261015|p16n/,
 ];
 const ignored = new Set(['.git', 'node_modules', 'vendor']);
-const roots = ['public', 'src', 'bin', 'data', 'database', 'docs', 'tests', 'scripts', '.github'];
+const roots = ['public', 'data', 'docs', 'tests', 'scripts', '.github'];
 const textExtensions = new Set(['.css', '.html', '.js', '.json', '.md', '.mjs', '.php', '.sql', '.yml', '.yaml', '.txt']);
 
 async function walk(directory) {

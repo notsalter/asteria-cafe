@@ -12,21 +12,6 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    services:
-      database:
-        image: mariadb:11.4
-        env:
-          MARIADB_DATABASE: asteria_test_ci
-          MARIADB_USER: asteria_ci
-          MARIADB_PASSWORD: ci-only-password
-          MARIADB_ROOT_PASSWORD: ci-only-root-password
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mariadb-admin ping -h 127.0.0.1 -u root -pci-only-root-password"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=20
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -43,21 +28,3 @@ jobs:
         run: npm test
       - name: Run repository checks
         run: npm run check
-      - name: Set up PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          extensions: mbstring, pdo_mysql
-      - name: Check PHP syntax
-        run: |
-          find public/api bin src -type f -name '*.php' -print0 | xargs -0 -n1 php -l
-      - name: Run PHP and MySQL integration tests
-        run: |
-          printf '%s\n' \
-            'APP_ENV=test' \
-            'DB_HOST=127.0.0.1' \
-            'DB_PORT=3306' \
-            'DB_NAME=asteria_test_ci' \
-            'DB_USER=asteria_ci' \
-            'DB_PASSWORD=ci-only-password' > tests/backend/.env.ci
-          ASTERIA_TEST_ENV=tests/backend/.env.ci python3 -W error tests/backend/integration.py

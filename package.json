@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests",
-    "check": "node scripts/check-repo.mjs"
+    "check": "node scripts/check-repo.mjs",
+    "preview": "node scripts/preview.mjs"
   },
   "engines": {
     "node": ">=20"

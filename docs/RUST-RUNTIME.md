@@ -88,6 +88,10 @@ Administrator provisioning is native too. `scripts/rust-serve.sh --admin <userna
 
 Then use `http://127.0.0.1:8081/up` and `http://127.0.0.1:8081/api/menu.php`. Stop the server with Ctrl-C. Rust is the runtime; this manual path is for debugging and does not imply a deployment.
 
+## UI preview without the runtime
+
+`npm run preview` serves `public/` on `http://127.0.0.1:5173` and forwards `/api/*` to a running runtime, so HTML, CSS and JavaScript can be edited and reviewed without building Rust or starting MySQL. The default upstream is the deployed instance; point it elsewhere with `ASTERIA_API_BASE=http://127.0.0.1:8080 npm run preview`. Checkout writes go to that database, so use the deployed demo only for UI checks you are happy to leave as data.
+
 ## Container deployment
 
 `Dockerfile` builds the runtime in a pinned Rust stage and ships it on `debian:trixie-slim` as an unprivileged user (UID 10001) listening on `0.0.0.0:8080`. The entrypoint runs `migrate --force` and `db:seed --force` before serving, so a fresh database is created, migrated and seeded on first boot; `db:seed` is idempotent. Set `DATABASE_URL`, `APP_KEY` (base64, 32 bytes), `APP_URL` (the public origin) and optionally `APP_ENV`; the image already sets `APP_DEBUG=false` and `APP_BASE_PATH=/app`.
